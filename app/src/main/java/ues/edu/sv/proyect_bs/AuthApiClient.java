@@ -15,6 +15,12 @@ import ues.edu.sv.proyect_bs.modelos.BeneficiosCliente;
 import ues.edu.sv.proyect_bs.modelos.TarifaPuntos;
 import ues.edu.sv.proyect_bs.modelos.HorarioDiaBase;
 import ues.edu.sv.proyect_bs.modelos.HorarioAtencionDiario;
+import ues.edu.sv.proyect_bs.modelos.HorarioAtencionBase;
+import ues.edu.sv.proyect_bs.modelos.TurnosBase;
+import ues.edu.sv.proyect_bs.modelos.TurnoBaseBarbero;
+import ues.edu.sv.proyect_bs.modelos.Promociones;
+import ues.edu.sv.proyect_bs.modelos.CronogramaBarbero;
+import ues.edu.sv.proyect_bs.modelos.CitasCliente;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -33,7 +39,7 @@ import java.util.concurrent.Executors;
 final class AuthApiClient {
     private static final String TAG = "AuthApiClient";
     static final String BASE_URL =
-            "http://192.168.0.3:8085/api/v1/PBSapirestdam235";
+            "http://192.168.0.2:8085/api/v1/PBSapirestdam235";
 
     interface LoginCallback {
         void onSuccess(LoginResponse response);
@@ -42,6 +48,11 @@ final class AuthApiClient {
 
     interface LogoutCallback {
         void onComplete();
+    }
+
+    interface PasswordChangeCallback {
+        void onSuccess();
+        void onError(String message);
     }
 
     interface CatalogCallback {
@@ -66,6 +77,11 @@ final class AuthApiClient {
 
     interface DailyShiftCallback {
         void onSuccess(HorarioAtencionDiario saved);
+        void onError(String message);
+    }
+
+    interface BarberScheduleCallback {
+        void onSuccess(CronogramaBarbero saved);
         void onError(String message);
     }
 
@@ -114,6 +130,26 @@ final class AuthApiClient {
         void onError(String message);
     }
 
+    interface BaseAttentionCallback {
+        void onSuccess(HorarioAtencionBase attention);
+        void onError(String message);
+    }
+
+    interface BaseTurnCallback {
+        void onSuccess(TurnosBase turn);
+        void onError(String message);
+    }
+
+    interface BarberBaseTurnCallback {
+        void onSuccess(TurnoBaseBarbero assignment);
+        void onError(String message);
+    }
+
+    interface PromotionCallback {
+        void onSuccess(Promociones promotion);
+        void onError(String message);
+    }
+
     interface BenefitActionCallback {
         void onSuccess();
         void onError(String message);
@@ -121,6 +157,16 @@ final class AuthApiClient {
 
     interface BenefitClientFormCallback {
         void onSuccess(BeneficiosCliente benefitClient);
+        void onError(String message);
+    }
+
+    interface AppointmentFormCallback {
+        void onSuccess(CitasCliente appointment);
+        void onError(String message);
+    }
+
+    interface AppointmentActionCallback {
+        void onSuccess();
         void onError(String message);
     }
 
@@ -251,6 +297,37 @@ final class AuthApiClient {
         });
     }
 
+    void changePassword(String token, String currentPassword, String newPassword,
+                        PasswordChangeCallback callback) {
+        executor.execute(() -> {
+            try {
+                HttpURLConnection connection = openConnection(
+                        "/auth/change-password", "POST");
+                connection.setRequestProperty("Authorization", "Bearer " + token);
+                JSONObject body = new JSONObject()
+                        .put("contrasenaActual", currentPassword)
+                        .put("nuevaContrasena", newPassword);
+                writeBody(connection, body.toString());
+                int statusCode = connection.getResponseCode();
+                String responseBody = readBody(connection, statusCode);
+                if (statusCode < 200 || statusCode >= 300) {
+                    mainHandler.post(() -> callback.onError(
+                            extractApiMessage(responseBody)));
+                    return;
+                }
+                mainHandler.post(callback::onSuccess);
+            } catch (SocketTimeoutException exception) {
+                mainHandler.post(() -> callback.onError("La API no respondió a tiempo."));
+            } catch (java.net.ConnectException exception) {
+                mainHandler.post(() -> callback.onError("No se pudo conectar con la API."));
+            } catch (Exception exception) {
+                Log.e(TAG, "Error cambiando la contraseña", exception);
+                mainHandler.post(() -> callback.onError(
+                        "No se pudo actualizar la contraseña."));
+            }
+        });
+    }
+
     void loadAdminProfile(String token, long userId, long personId,
                           AdminProfileCallback callback) {
         executor.execute(() -> {
@@ -364,13 +441,14 @@ final class AuthApiClient {
                         .put("fecha_nacimiento", birthDate)
                         .put("tipoDocumento",
                                 new JSONObject().put("iddocumento", documentId));
-                if (emailChanged) {
-                    person.put("correo_electronico", email);
-                }
                 JSONObject personResponse;
                 if (editing) {
                     person.put("idpersona", personId);
                     Log.d(TAG, "PUT persona existente: " + personId);
+                    personResponse = putAuthorizedJson("/personas/" + personId, token, person);
+                } else if (personId > 0L) {
+                    person.put("idpersona", personId);
+                    Log.d(TAG, "PUT persona local existente: " + personId);
                     personResponse = putAuthorizedJson("/personas/" + personId, token, person);
                 } else {
                     Log.d(TAG, "POST persona nueva");
@@ -383,6 +461,7 @@ final class AuthApiClient {
                 JSONObject barber = new JSONObject()
                         .put("estado", active)
                         .put("salario", salary)
+                        .put("contraseña", password == null ? "" : password)
                         .put("persona", new JSONObject().put("idpersona", savedPersonId))
                         .put("especialidad",
                                 new JSONObject().put("idcategoria_servicio", specialtyId));
@@ -614,6 +693,91 @@ final class AuthApiClient {
                                 : exception.getMessage()));
             }
         });
+    }
+
+    void saveBarberSchedule(String token, CronogramaBarbero schedule,
+                            boolean editing, BarberScheduleCallback callback) {
+        executor.execute(() -> {
+            try {
+                JSONObject body = new JSONObject()
+                        .put("fecha", schedule.fecha)
+                        .put("estado", schedule.estado)
+                        .put("receso", schedule.receso)
+                        .put("retirotemprano", schedule.retirotemprano)
+                        .put("barberos", new JSONObject()
+                                .put("idbarberos", schedule.idbarbero));
+                if (editing) {
+                    body.put("idcronogramabarbero", schedule.idcronogramabarbero);
+                }
+                if (schedule.idhorario > 0L) {
+                    body.put("turnosBase", new JSONObject()
+                            .put("idturnosbase", schedule.idhorario));
+                } else {
+                    body.put("turnosBase", JSONObject.NULL);
+                }
+                if (schedule.horainicioreceso != null) {
+                    body.put("horainicioreceso", schedule.horainicioreceso);
+                }
+                if (schedule.horafinreceso != null) {
+                    body.put("horafinreceso", schedule.horafinreceso);
+                }
+                if (schedule.horaretiro != null) {
+                    body.put("horaretiro", schedule.horaretiro);
+                }
+                JSONObject response = editing
+                        ? putAuthorizedJson("/cronogramas-barbero/"
+                                + schedule.idcronogramabarbero, token, body)
+                        : postAuthorizedJson("/cronogramas-barbero", token, body);
+                if (!editing && firstLong(response,
+                        "idcronogramabarbero", "idcronograma", "id") <= 0L) {
+                    throw new IOException(
+                            "La API no devolvió el identificador del cronograma.");
+                }
+                CronogramaBarbero saved = parseBarberSchedule(response, schedule);
+                mainHandler.post(() -> callback.onSuccess(saved));
+            } catch (Exception exception) {
+                Log.e(TAG, "Error guardando cronograma de barbero", exception);
+                mainHandler.post(() -> callback.onError(exception.getMessage() == null
+                        ? "No se pudo guardar el cronograma." : exception.getMessage()));
+            }
+        });
+    }
+
+    private CronogramaBarbero parseBarberSchedule(
+            JSONObject response, CronogramaBarbero fallback) {
+        CronogramaBarbero saved = new CronogramaBarbero();
+        saved.idcronogramabarbero = firstLong(response,
+                "idcronogramabarbero", "idcronograma", "id");
+        if (saved.idcronogramabarbero <= 0L) {
+            saved.idcronogramabarbero = fallback.idcronogramabarbero;
+        }
+        saved.fecha = response.optString("fecha", fallback.fecha);
+        saved.estado = response.optBoolean("estado", fallback.estado);
+        saved.receso = response.optBoolean("receso", fallback.receso);
+        saved.horainicioreceso = optionalString(
+                response, "horainicioreceso", fallback.horainicioreceso);
+        saved.horafinreceso = optionalString(
+                response, "horafinreceso", fallback.horafinreceso);
+        saved.retirotemprano = response.optBoolean(
+                "retirotemprano", fallback.retirotemprano);
+        saved.horaretiro = optionalString(response, "horaretiro", fallback.horaretiro);
+        JSONObject barber = response.optJSONObject("barberos");
+        saved.idbarbero = barber == null ? fallback.idbarbero
+                : firstLong(barber, "idbarberos", "idbarbero");
+        JSONObject shift = response.optJSONObject("turnosBase");
+        saved.idhorario = shift == null
+                ? (response.has("turnosBase") && response.isNull("turnosBase")
+                        ? 0L : fallback.idhorario)
+                : firstLong(shift, "idturnosbase", "idhorario");
+        return saved;
+    }
+
+    private String optionalString(JSONObject object, String key, String fallback) {
+        if (!object.has(key) || object.isNull(key)) {
+            return fallback;
+        }
+        String value = object.optString(key, fallback);
+        return "null".equalsIgnoreCase(value.trim()) ? fallback : value;
     }
 
     void updateServiceStatus(String token, Servicios service, ServiceActionCallback callback) {
@@ -865,6 +1029,232 @@ final class AuthApiClient {
         });
     }
 
+    void saveBaseAttention(String token, HorarioAtencionBase attention,
+                           BaseAttentionCallback callback) {
+        executor.execute(() -> {
+            try {
+                if (attention.idhorarioatencionbase <= 0) {
+                    throw new IOException("No hay un horario base disponible para actualizar.");
+                }
+                JSONObject body = new JSONObject()
+                        .put("idhorarioatencionbase", attention.idhorarioatencionbase)
+                        .put("apertura", attention.apertura)
+                        .put("cierre", attention.cierre)
+                        .put("recesobase", Boolean.TRUE.equals(attention.recesobase))
+                        .put("inicioreceso", attention.inicioreceso)
+                        .put("finreceso", attention.finreceso);
+                JSONObject response = putAuthorizedJson(
+                        "/horarios-atencion-base/" + attention.idhorarioatencionbase,
+                        token, body);
+
+                HorarioAtencionBase saved = new HorarioAtencionBase();
+                saved.idhorarioatencionbase = attention.idhorarioatencionbase;
+                saved.apertura = response.has("apertura")
+                        ? response.optString("apertura", attention.apertura) : attention.apertura;
+                saved.cierre = response.has("cierre")
+                        ? response.optString("cierre", attention.cierre) : attention.cierre;
+                saved.recesobase = response.has("recesobase")
+                        ? response.optBoolean("recesobase", Boolean.TRUE.equals(attention.recesobase))
+                        : attention.recesobase;
+                saved.inicioreceso = response.has("inicioreceso")
+                        ? response.optString("inicioreceso", attention.inicioreceso)
+                        : attention.inicioreceso;
+                saved.finreceso = response.has("finreceso")
+                        ? response.optString("finreceso", attention.finreceso)
+                        : attention.finreceso;
+                mainHandler.post(() -> callback.onSuccess(saved));
+            } catch (Exception exception) {
+                Log.e(TAG, "Error guardando horario de atención base", exception);
+                mainHandler.post(() -> callback.onError(exception.getMessage() == null
+                        ? "No se pudo guardar las horas de atención base."
+                        : exception.getMessage()));
+            }
+        });
+    }
+
+    void savePromotion(String token, Promociones promotion, PromotionCallback callback) {
+        executor.execute(() -> {
+            try {
+                JSONObject body = new JSONObject()
+                        .put("imagenpromocionlink",
+                                promotion.imagenpromocionlink == null
+                                        ? JSONObject.NULL : promotion.imagenpromocionlink)
+                        .put("descripcion", promotion.descripcion)
+                        .put("producto_descuento", promotion.producto_descuento)
+                        .put("notificacion", Boolean.TRUE.equals(promotion.notificacion))
+                        .put("mensajenotificacion",
+                                promotion.mensajenotificacion == null
+                                        ? JSONObject.NULL : promotion.mensajenotificacion)
+                        .put("fecha_inicio", promotion.fecha_inicio == null
+                                ? JSONObject.NULL : promotion.fecha_inicio)
+                        .put("fecha_fin", promotion.fecha_fin == null
+                                ? JSONObject.NULL : promotion.fecha_fin)
+                        .put("porcentaje", promotion.porcentaje == null
+                                ? JSONObject.NULL : promotion.porcentaje)
+                        .put("estado", Boolean.TRUE.equals(promotion.estado))
+                        .put("tipoPromocion", new JSONObject()
+                                .put("idtipopromocion", promotion.tipo));
+                if (promotion.idpromocion > 0L) {
+                    body.put("idpromocion", promotion.idpromocion);
+                }
+                JSONObject response = promotion.idpromocion > 0L
+                        ? putAuthorizedJson("/promociones/" + promotion.idpromocion,
+                                token, body)
+                        : postAuthorizedJson("/promociones", token, body);
+
+                Promociones saved = new Promociones();
+                saved.idpromocion = firstLong(response,
+                        "idpromocion", "idPromocion");
+                if (saved.idpromocion <= 0L) {
+                    saved.idpromocion = promotion.idpromocion;
+                }
+                saved.imagenpromocionlink = response.has("imagenpromocionlink")
+                        ? response.optString("imagenpromocionlink",
+                                promotion.imagenpromocionlink)
+                        : promotion.imagenpromocionlink;
+                saved.descripcion = response.optString("descripcion", promotion.descripcion);
+                saved.producto_descuento = response.optString(
+                        "producto_descuento", promotion.producto_descuento);
+                saved.notificacion = response.has("notificacion")
+                        ? response.optBoolean("notificacion",
+                                Boolean.TRUE.equals(promotion.notificacion))
+                        : promotion.notificacion;
+                saved.mensajenotificacion = response.has("mensajenotificacion")
+                        ? response.optString("mensajenotificacion",
+                                promotion.mensajenotificacion)
+                        : promotion.mensajenotificacion;
+                saved.fecha_inicio = response.has("fecha_inicio")
+                        ? response.isNull("fecha_inicio") ? null
+                                : response.optString("fecha_inicio")
+                        : promotion.fecha_inicio;
+                saved.fecha_fin = response.has("fecha_fin")
+                        ? response.isNull("fecha_fin") ? null
+                                : response.optString("fecha_fin")
+                        : promotion.fecha_fin;
+                saved.porcentaje = response.has("porcentaje")
+                        ? response.isNull("porcentaje") ? null
+                                : response.optDouble("porcentaje")
+                        : promotion.porcentaje;
+                saved.estado = response.has("estado")
+                        ? response.optBoolean("estado",
+                                Boolean.TRUE.equals(promotion.estado))
+                        : promotion.estado;
+                JSONObject type = response.optJSONObject("tipoPromocion");
+                if (type != null) {
+                    saved.tipo = firstLong(type,
+                            "idtipopromocion", "idTipoPromocion");
+                } else {
+                    saved.tipo = promotion.tipo;
+                }
+                mainHandler.post(() -> callback.onSuccess(saved));
+            } catch (Exception exception) {
+                Log.e(TAG, "Error guardando promocion", exception);
+                mainHandler.post(() -> callback.onError(exception.getMessage() == null
+                        ? "No se pudo guardar la promoción."
+                        : exception.getMessage()));
+            }
+        });
+    }
+
+    void saveBaseTurn(String token, TurnosBase turn, BaseTurnCallback callback) {
+        executor.execute(() -> {
+            try {
+                if (turn.idturnosbase <= 0) {
+                    throw new IOException("No hay un turno base disponible para actualizar.");
+                }
+                JSONObject body = new JSONObject()
+                        .put("idturnosbase", turn.idturnosbase)
+                        .put("enunciadoturno", turn.enunciadoturno)
+                        .put("inicio", turn.inicio)
+                        .put("fin", turn.fin)
+                        .put("estado", Boolean.TRUE.equals(turn.estado));
+                JSONObject response = putAuthorizedJson(
+                        "/turnos-base/" + turn.idturnosbase, token, body);
+
+                TurnosBase saved = new TurnosBase();
+                saved.idturnosbase = turn.idturnosbase;
+                saved.enunciadoturno = response.has("enunciadoturno")
+                        ? response.optString("enunciadoturno", turn.enunciadoturno)
+                        : turn.enunciadoturno;
+                saved.inicio = response.has("inicio")
+                        ? response.optString("inicio", turn.inicio) : turn.inicio;
+                saved.fin = response.has("fin")
+                        ? response.optString("fin", turn.fin) : turn.fin;
+                saved.estado = response.has("estado")
+                        ? response.optBoolean("estado", Boolean.TRUE.equals(turn.estado))
+                        : turn.estado;
+                mainHandler.post(() -> callback.onSuccess(saved));
+            } catch (Exception exception) {
+                Log.e(TAG, "Error guardando turno base", exception);
+                mainHandler.post(() -> callback.onError(exception.getMessage() == null
+                        ? "No se pudo guardar el turno base."
+                        : exception.getMessage()));
+            }
+        });
+    }
+
+    void saveBarberBaseTurn(
+            String token,
+            TurnoBaseBarbero assignment,
+            boolean editing,
+            BarberBaseTurnCallback callback) {
+        executor.execute(() -> {
+            try {
+                JSONObject body = new JSONObject()
+                        .put("receso", Boolean.TRUE.equals(assignment.receso))
+                        .put("barberos", new JSONObject()
+                                .put("idbarberos", assignment.idbarbero));
+                if (editing) {
+                    body.put("idturno_barbero", assignment.idturno_barbero);
+                }
+                if (assignment.idhorarios > 0L) {
+                    body.put("turnosBase", new JSONObject()
+                            .put("idturnosbase", assignment.idhorarios));
+                } else {
+                    body.put("turnosBase", JSONObject.NULL);
+                }
+                if (assignment.horarioinicioreceso != null) {
+                    body.put("horarioinicioreceso", assignment.horarioinicioreceso);
+                }
+                if (assignment.horafinreceso != null) {
+                    body.put("horafinreceso", assignment.horafinreceso);
+                }
+                JSONObject response = editing
+                        ? putAuthorizedJson("/turnos-base-barbero/"
+                                + assignment.idturno_barbero, token, body)
+                        : postAuthorizedJson("/turnos-base-barbero", token, body);
+                TurnoBaseBarbero saved = new TurnoBaseBarbero();
+                saved.idturno_barbero = firstLong(response,
+                        "idturno_barbero", "id");
+                if (saved.idturno_barbero <= 0L) {
+                    saved.idturno_barbero = assignment.idturno_barbero;
+                }
+                saved.receso = response.has("receso")
+                        ? response.optBoolean("receso", false)
+                        : assignment.receso;
+                saved.horarioinicioreceso = optionalString(
+                        response, "horarioinicioreceso",
+                        assignment.horarioinicioreceso);
+                saved.horafinreceso = optionalString(
+                        response, "horafinreceso", assignment.horafinreceso);
+                JSONObject barber = response.optJSONObject("barberos");
+                saved.idbarbero = barber == null ? assignment.idbarbero
+                        : firstLong(barber, "idbarberos", "idbarbero");
+                JSONObject shift = response.optJSONObject("turnosBase");
+                saved.idhorarios = shift == null
+                        ? (response.has("turnosBase") && response.isNull("turnosBase")
+                                ? 0L : assignment.idhorarios)
+                        : firstLong(shift, "idturnosbase", "idhorario");
+                mainHandler.post(() -> callback.onSuccess(saved));
+            } catch (Exception exception) {
+                Log.e(TAG, "Error guardando turno base del barbero", exception);
+                mainHandler.post(() -> callback.onError(exception.getMessage() == null
+                        ? "No se pudo guardar el turno base del barbero."
+                        : exception.getMessage()));
+            }
+        });
+    }
+
     void saveBenefitClient(String token, BeneficiosCliente value,
                            BenefitClientFormCallback callback) {
         executor.execute(() -> {
@@ -896,6 +1286,144 @@ final class AuthApiClient {
                 Log.e(TAG, "Error canjeando beneficio", exception);
                 mainHandler.post(() -> callback.onError(exception.getMessage() == null
                         ? "No se pudo canjear el beneficio." : exception.getMessage()));
+            }
+        });
+    }
+
+    void createClientAppointment(
+            String token, CitasCliente appointment, AppointmentFormCallback callback) {
+        executor.execute(() -> {
+            try {
+                JSONObject body = new JSONObject()
+                        .put("fecha", appointment.fecha)
+                        .put("hora", appointment.hora)
+                        .put("estado", appointment.estado)
+                        .put("barberos", new JSONObject()
+                                .put("idbarberos", appointment.idbarbero))
+                        .put("cliente", new JSONObject()
+                                .put("idcliente", appointment.idcliente))
+                        .put("servicio", new JSONObject()
+                                .put("idservicio", appointment.idservicio));
+                JSONObject response = postAuthorizedJson("/citas", token, body);
+                CitasCliente saved = new CitasCliente();
+                saved.idcitas = firstLong(response, "idcitas", "idCitas", "id");
+                saved.fecha = response.optString("fecha", appointment.fecha);
+                saved.hora = response.optString("hora", appointment.hora);
+                saved.estado = response.optString("estado", appointment.estado);
+                JSONObject barber = response.optJSONObject("barberos");
+                saved.idbarbero = barber == null ? appointment.idbarbero
+                        : firstLong(barber, "idbarberos", "idbarbero");
+                JSONObject client = response.optJSONObject("cliente");
+                saved.idcliente = client == null ? appointment.idcliente
+                        : firstLong(client, "idcliente", "idCliente");
+                JSONObject service = response.optJSONObject("servicio");
+                saved.idservicio = service == null ? appointment.idservicio
+                        : firstLong(service, "idservicio", "idServicio");
+                mainHandler.post(() -> callback.onSuccess(saved));
+            } catch (Exception exception) {
+                Log.e(TAG, "Error creando cita para cliente", exception);
+                mainHandler.post(() -> callback.onError(exception.getMessage() == null
+                        ? "No se pudo crear la cita." : exception.getMessage()));
+            }
+        });
+    }
+
+    void updateClientAppointment(
+            String token, CitasCliente appointment, AppointmentFormCallback callback) {
+        executor.execute(() -> {
+            try {
+                JSONObject body = new JSONObject()
+                        .put("fecha", appointment.fecha)
+                        .put("hora", appointment.hora)
+                        .put("estado", appointment.estado)
+                        .put("barberos", new JSONObject()
+                                .put("idbarberos", appointment.idbarbero))
+                        .put("cliente", new JSONObject()
+                                .put("idcliente", appointment.idcliente))
+                        .put("servicio", new JSONObject()
+                                .put("idservicio", appointment.idservicio));
+                JSONObject response = putAuthorizedJson(
+                        "/citas/" + appointment.idcitas, token, body);
+                CitasCliente saved = new CitasCliente();
+                saved.idcitas = firstLong(response, "idcitas", "idCitas", "id");
+                if (saved.idcitas <= 0L) {
+                    saved.idcitas = appointment.idcitas;
+                }
+                saved.fecha = response.optString("fecha", appointment.fecha);
+                saved.hora = response.optString("hora", appointment.hora);
+                saved.estado = response.optString("estado", appointment.estado);
+                JSONObject barber = response.optJSONObject("barberos");
+                saved.idbarbero = barber == null ? appointment.idbarbero
+                        : firstLong(barber, "idbarberos", "idbarbero");
+                JSONObject client = response.optJSONObject("cliente");
+                saved.idcliente = client == null ? appointment.idcliente
+                        : firstLong(client, "idcliente", "idCliente");
+                JSONObject service = response.optJSONObject("servicio");
+                saved.idservicio = service == null ? appointment.idservicio
+                        : firstLong(service, "idservicio", "idServicio");
+                mainHandler.post(() -> callback.onSuccess(saved));
+            } catch (Exception exception) {
+                Log.e(TAG, "Error actualizando cita", exception);
+                mainHandler.post(() -> callback.onError(
+                        exception.getMessage() == null
+                                ? "No se pudo actualizar la cita."
+                                : exception.getMessage()));
+            }
+        });
+    }
+
+    void deleteClientAppointment(String token, long appointmentId,
+                                 AppointmentActionCallback callback) {
+        executor.execute(() -> {
+            try {
+                HttpURLConnection connection =
+                        openConnection("/citas/" + appointmentId, "DELETE");
+                connection.setRequestProperty("Authorization", "Bearer " + token);
+                int statusCode = connection.getResponseCode();
+                String responseBody = readBody(connection, statusCode);
+                if (statusCode < 200 || statusCode >= 300) {
+                    throw new IOException("HTTP " + statusCode + ": " + responseBody);
+                }
+                mainHandler.post(callback::onSuccess);
+            } catch (Exception exception) {
+                Log.e(TAG, "Error eliminando cita pendiente", exception);
+                mainHandler.post(() -> callback.onError(
+                        exception.getMessage() == null
+                                ? "No se pudo eliminar la cita."
+                                : exception.getMessage()));
+            }
+        });
+    }
+
+    void consumeBenefitClient(String token, BeneficiosCliente value,
+                              BenefitClientFormCallback callback) {
+        executor.execute(() -> {
+            try {
+                JSONObject response = putAuthorizedJson(
+                        "/beneficios-cliente/" + value.idbeneficioscliente,
+                        token, new JSONObject());
+                BeneficiosCliente saved = new BeneficiosCliente();
+                saved.idbeneficioscliente = firstLong(response,
+                        "idbeneficioscliente", "idBeneficiosCliente");
+                if (saved.idbeneficioscliente <= 0L) {
+                    saved.idbeneficioscliente = value.idbeneficioscliente;
+                }
+                saved.fechacanje = optionalString(
+                        response, "fechacanje", value.fechacanje);
+                JSONObject benefit = response.optJSONObject("beneficios");
+                saved.idbeneficio = benefit == null
+                        ? value.idbeneficio
+                        : firstLong(benefit, "idbeneficio", "idBeneficio");
+                JSONObject client = response.optJSONObject("cliente");
+                saved.idcliente = client == null
+                        ? value.idcliente
+                        : firstLong(client, "idcliente", "idCliente");
+                mainHandler.post(() -> callback.onSuccess(saved));
+            } catch (Exception exception) {
+                Log.e(TAG, "Error consumiendo beneficio del cliente", exception);
+                mainHandler.post(() -> callback.onError(exception.getMessage() == null
+                        ? "No se pudo consumir el beneficio."
+                        : exception.getMessage()));
             }
         });
     }

@@ -8,5 +8,7 @@ import java.util.List;
     @Update void actualizar(BeneficiosCliente value);
     @Delete void eliminar(BeneficiosCliente value);
     @Query("SELECT * FROM beneficioscliente") List<BeneficiosCliente> obtenerTodos();
+    @Query("SELECT * FROM beneficioscliente WHERE idcliente = :clientId ORDER BY fechacanje DESC")
+    List<BeneficiosCliente> obtenerPorCliente(long clientId);
     @Query("SELECT * FROM beneficioscliente WHERE idbeneficioscliente = :id LIMIT 1") BeneficiosCliente obtenerPorId(long id);
 }

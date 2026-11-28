@@ -215,11 +215,13 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/action_logout"
-                android:layout_width="134dp"
+                android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:layout_gravity="center"
                 android:layout_marginTop="8dp"
-                android:text="Cerrar Sesión"
+                android:minWidth="160dp"
+                android:singleLine="true"
+                android:text="Cerrar sesión"
                 android:textSize="16sp"
                 app:backgroundTint="#C51B20"
                 app:cornerRadius="12dp" />

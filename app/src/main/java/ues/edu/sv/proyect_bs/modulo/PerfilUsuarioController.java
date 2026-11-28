@@ -28,7 +28,35 @@ final class PerfilUsuarioController implements AdminViewController {
         host.findViewById(R.id.action_edit_profile).setOnClickListener(v ->
                 showProfileForm());
         host.findViewById(R.id.action_change_password).setOnClickListener(v ->
-                host.showPasswordForm());
+                host.showPasswordForm((currentPassword, newPassword, callback) -> {
+                    String token = SessionManager.getToken(host);
+                    if (token == null || token.isEmpty()) {
+                        callback.onError("No hay una sesión activa.");
+                        return;
+                    }
+                    authApiClient.changePassword(token, currentPassword, newPassword,
+                            new AuthApiClient.PasswordChangeCallback() {
+                                @Override
+                                public void onSuccess() {
+                                    if (SessionManager.shouldRememberLogin(host)) {
+                                        SessionManager.saveLoginCredentials(host,
+                                                SessionManager.getSavedEmail(host),
+                                                newPassword);
+                                    }
+                                    callback.onSuccess();
+                                }
+
+                                @Override
+                                public void onError(String message) {
+                                    callback.onError(message);
+                                }
+                            });
+                }));
+        host.findViewById(R.id.action_logout).setOnClickListener(v -> {
+            String token = SessionManager.getToken(host);
+            SessionManager.clear(host);
+            authApiClient.logout(token, () -> host.openGeneralidades());
+        });
         host.configureSpinner(R.id.profile_language_spinner, Color.WHITE,
                 "Español", "English");
         SwitchMaterial themeSwitch = host.findViewById(R.id.profile_theme_switch);

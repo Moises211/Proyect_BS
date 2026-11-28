@@ -34,4 +34,16 @@ final class OperacionesPendientes {
                 System.currentTimeMillis());
         AppDB.getInstance(context).operacionPendienteDAO().insertar(operation);
     }
+
+    static void guardarJsonReemplazando(Context context, String recurso, String metodo,
+                                        Long registroId, String payload) {
+        OperacionPendiente operation = new OperacionPendiente(
+                recurso,
+                metodo,
+                registroId,
+                payload,
+                "PENDIENTE",
+                System.currentTimeMillis());
+        AppDB.getInstance(context).operacionPendienteDAO().guardarReemplazando(operation);
+    }
 }

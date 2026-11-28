@@ -39,7 +39,7 @@
             android:layout_weight="1"
             android:background="@drawable/bg_week_green_plain"
             android:gravity="center"
-            android:text="Sem 14/09-20/09"
+            android:text="Semana actual"
             android:textColor="@android:color/white"
             android:textSize="14sp" />
         <TextView

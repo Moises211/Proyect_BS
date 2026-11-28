@@ -8,5 +8,8 @@ import java.util.List;
     @Update void actualizar(CitasCliente value);
     @Delete void eliminar(CitasCliente value);
     @Query("SELECT * FROM citasclientes") List<CitasCliente> obtenerTodos();
+    @Query("SELECT * FROM citasclientes WHERE idcliente = :clientId "
+            + "ORDER BY fecha ASC, hora ASC")
+    List<CitasCliente> obtenerPorCliente(long clientId);
     @Query("SELECT * FROM citasclientes WHERE idcitas = :id LIMIT 1") CitasCliente obtenerPorId(long id);
 }

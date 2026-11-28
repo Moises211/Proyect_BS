@@ -1,18 +1,18 @@
 package ues.edu.sv.proyect_bs;
 
 import android.graphics.Color;
+import android.content.res.ColorStateList;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import com.google.android.material.appbar.MaterialToolbar;
 
-import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -21,8 +21,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import ues.edu.sv.proyect_bs.data.AppDB;
-import ues.edu.sv.proyect_bs.modelos.Beneficios;
 import ues.edu.sv.proyect_bs.modelos.BeneficiosCliente;
+import ues.edu.sv.proyect_bs.modelos.Beneficios;
 import ues.edu.sv.proyect_bs.modelos.CategoriaServicio;
 import ues.edu.sv.proyect_bs.modelos.Cliente;
 import ues.edu.sv.proyect_bs.modelos.Persona;
@@ -35,7 +35,6 @@ final class BeneficiosClienteController implements AdminViewController {
     private final AppDB database;
     private final AuthApiClient apiClient = new AuthApiClient();
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private final Map<Long, String> benefitTitles = new HashMap<>();
     private String searchText = "";
     private int statusFilter;
     private long clientId;
@@ -51,16 +50,23 @@ final class BeneficiosClienteController implements AdminViewController {
         host.findViewById(R.id.toolbar_benefits_client).setOnClickListener(v ->
                 host.showScreen(R.layout.pantalla_beneficios));
         host.configureSpinner(R.id.dropdown_benefit_status, Color.WHITE,
-                "Todas", "Activas", "Canjeadas");
-        ((android.widget.Spinner) host.findViewById(R.id.dropdown_benefit_status))
-                .setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-                    @Override public void onItemSelected(android.widget.AdapterView<?> parent,
-                                                       View view, int position, long id) {
-                        statusFilter = position;
-                        render();
-                    }
-                    @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
-                });
+                "Todos", "Disponibles", "Consumidos");
+        ((Spinner) host.findViewById(R.id.dropdown_benefit_status))
+                .setOnItemSelectedListener(
+                        new android.widget.AdapterView.OnItemSelectedListener() {
+                            @Override
+                            public void onItemSelected(
+                                    android.widget.AdapterView<?> parent,
+                                    View view, int position, long id) {
+                                statusFilter = position;
+                                render();
+                            }
+
+                            @Override
+                            public void onNothingSelected(
+                                    android.widget.AdapterView<?> parent) {
+                            }
+                        });
         EditText search = findSearchInput();
         if (search != null) {
             search.addTextChangedListener(new android.text.TextWatcher() {
@@ -101,7 +107,6 @@ final class BeneficiosClienteController implements AdminViewController {
             Cliente client = database.clienteDAO().obtenerPorId(clientId);
             Persona person = client == null || client.idpersona == null
                     ? null : database.personaDAO().obtenerPorId(client.idpersona);
-            PuntosCliente points = database.puntosClienteDAO().obtenerPorId(clientId);
             TarifaPuntos tariff =
                     database.tarifaPuntosDAO().obtenerPrimera();
             host.runOnUiThread(() -> {
@@ -148,75 +153,182 @@ final class BeneficiosClienteController implements AdminViewController {
     private void render() {
         executor.execute(() -> {
             List<Beneficios> benefits = database.beneficiosDAO().obtenerTodos();
-            List<BeneficiosCliente> redeemed =
-                    database.beneficiosClienteDAO().obtenerTodos();
+            List<BeneficiosCliente> assignments =
+                    database.beneficiosClienteDAO().obtenerPorCliente(clientId);
             List<Servicios> services = database.serviciosDAO().obtenerTodos();
             List<CategoriaServicio> categories =
                     database.categoriaServicioDAO().obtenerTodos();
             Map<Long, String> resolvedTitles = new HashMap<>();
+            Map<Long, Beneficios> benefitsById = new HashMap<>();
             for (Beneficios benefit : benefits) {
+                benefitsById.put(benefit.idbeneficio, benefit);
                 resolvedTitles.put(benefit.idbeneficio,
                         resolveBenefitTitle(benefit, services, categories));
             }
-            java.util.Set<Long> redeemedIds = new java.util.HashSet<>();
-            for (BeneficiosCliente entry : redeemed) {
-                if (entry.idcliente == clientId) redeemedIds.add(entry.idbeneficio);
-            }
             host.runOnUiThread(() -> {
-                benefitTitles.clear();
-                benefitTitles.putAll(resolvedTitles);
                 LinearLayout list = host.findViewById(R.id.benefits_client_list);
                 list.removeAllViews();
-                int activeCount = 0;
-                for (Beneficios benefit : benefits) {
-                    if (Boolean.TRUE.equals(benefit.estado)) activeCount++;
-                    boolean isRedeemed = redeemedIds.contains(benefit.idbeneficio);
-                    if (statusFilter == 1 && !Boolean.TRUE.equals(benefit.estado)) continue;
-                    if (statusFilter == 2 && !isRedeemed) continue;
-                    if (statusFilter == 1 && isRedeemed) continue;
-                    if (!searchText.isEmpty()
-                            && !benefitTitle(benefit).toLowerCase(Locale.ROOT).contains(searchText)) continue;
-                    View item;
-                    if (isRedeemed) {
-                        item = LayoutInflater.from(host).inflate(
-                                R.layout.item_admin_benefit_redeemed, list, false);
-                        TextView title = item.findViewById(R.id.benefit_redeemed_title);
-                        title.setText(benefitTitle(benefit));
-                    } else if (Boolean.TRUE.equals(benefit.estado)) {
-                        item = LayoutInflater.from(host).inflate(
-                                R.layout.item_admin_benefit_available, list, false);
-                        TextView title = item.findViewById(R.id.benefit_available_title);
-                        TextView cost = item.findViewById(R.id.benefit_available_cost);
-                        title.setText(benefitTitle(benefit));
-                        cost.setText("Costo     "
-                                + (benefit.costepuntos == null ? 0 : benefit.costepuntos)
-                                + " Pts");
-                        item.findViewById(R.id.action_redeem_benefit).setOnClickListener(v ->
-                                redeemBenefit(benefit));
-                        item.findViewById(R.id.action_remove_benefit).setOnClickListener(v ->
-                                removeBenefit(benefit));
-                    } else {
+                int displayedCount = 0;
+                for (BeneficiosCliente assignment : assignments) {
+                    boolean consumed = assignment.fechacanje != null
+                            && !assignment.fechacanje.trim().isEmpty();
+                    if (statusFilter == 1 && consumed
+                            || statusFilter == 2 && !consumed) {
                         continue;
                     }
+                    String title = resolvedTitles.getOrDefault(assignment.idbeneficio,
+                            "Beneficio #" + assignment.idbeneficio);
+                    if (!searchText.isEmpty()
+                            && !title.toLowerCase(Locale.ROOT).contains(searchText)) {
+                        continue;
+                    }
+                    Beneficios benefit = benefitsById.get(assignment.idbeneficio);
+                    View item = LayoutInflater.from(host).inflate(
+                            R.layout.item_admin_benefit_redeemed, list, false);
+                    ((TextView) item.findViewById(R.id.benefit_redeemed_title))
+                            .setText(title);
+                    TextView cost = item.findViewById(R.id.benefit_redeemed_cost);
+                    cost.setText(benefit == null
+                            ? "Costo no disponible"
+                            : "Costo     "
+                                    + (benefit.costepuntos == null
+                                            ? 0 : benefit.costepuntos)
+                                    + " Pts");
+                    TextView date = item.findViewById(R.id.benefit_redeemed_date);
+                    date.setText(consumed
+                            ? "Consumido: " + assignment.fechacanje
+                            : "Disponible para consumo");
+                    setAssignmentStatus(item, consumed);
+                    item.findViewById(R.id.action_consume_assigned_benefit)
+                            .setOnClickListener(v -> confirmConsumption(assignment));
+                    item.findViewById(R.id.action_delete_assigned_benefit)
+                            .setOnClickListener(v -> confirmRemoval(
+                                    assignment, benefit));
                     list.addView(item);
                     host.applyDarkModeToView(item);
+                    displayedCount++;
                 }
-                TextView count = findTextViewWithPrefix("Activas");
-                if (count != null) {
-                    count.setText("Activas  " + activeCount + "/" + benefits.size());
+                if (displayedCount == 0) {
+                    TextView empty = new TextView(host);
+                    empty.setGravity(android.view.Gravity.CENTER);
+                    empty.setPadding(24, 24, 24, 24);
+                    empty.setText(assignments.isEmpty()
+                            ? "Este cliente aún no tiene beneficios asignados."
+                            : "No se encontraron beneficios asignados.");
+                    empty.setTextColor(Color.DKGRAY);
+                    list.addView(empty);
                 }
+                ((TextView) host.findViewById(R.id.assigned_benefits_count))
+                        .setText("Asignados: " + displayedCount);
             });
         });
     }
 
-    private TextView findTextViewWithPrefix(String prefix) {
-        View root = host.findViewById(android.R.id.content);
-        return findTextByText(root, prefix);
+    private void setAssignmentStatus(View item, boolean consumed) {
+        TextView title = item.findViewById(R.id.benefit_redeemed_title);
+        TextView cost = item.findViewById(R.id.benefit_redeemed_cost);
+        TextView badge = item.findViewById(R.id.benefit_client_status_badge);
+        android.widget.ImageView icon =
+                item.findViewById(R.id.benefit_client_status_icon);
+        View consumeAction =
+                item.findViewById(R.id.action_consume_assigned_benefit);
+        View deleteAction =
+                item.findViewById(R.id.action_delete_assigned_benefit);
+        int textColor = Color.parseColor(consumed ? "#555555" : "#252525");
+        title.setTextColor(textColor);
+        cost.setTextColor(Color.parseColor(consumed ? "#777777" : "#009B52"));
+        badge.setText(consumed ? "Consumido" : "Disponible");
+        badge.setBackgroundTintList(ColorStateList.valueOf(
+                Color.parseColor(consumed ? "#C51B20" : "#147A3E")));
+        consumeAction.setVisibility(consumed ? View.GONE : View.VISIBLE);
+        deleteAction.setVisibility(consumed ? View.GONE : View.VISIBLE);
+        icon.setBackgroundResource(consumed
+                ? R.drawable.bg_benefit_avatar_disabled
+                : R.drawable.bg_benefit_avatar);
+        icon.setImageTintList(ColorStateList.valueOf(
+                Color.parseColor(consumed ? "#A5A5A5" : "#D5A916")));
     }
 
-    private String benefitTitle(Beneficios benefit) {
-        String title = benefitTitles.get(benefit.idbeneficio);
-        return title == null ? "Beneficio #" + benefit.idbeneficio : title;
+    private void confirmConsumption(BeneficiosCliente assignment) {
+        host.createLightDialogBuilder()
+                .setTitle("Confirmar consumo")
+                .setMessage("¿Marcar este beneficio como consumido? "
+                        + "No se descontarán puntos nuevamente.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Canjear", (dialog, which) ->
+                        apiClient.consumeBenefitClient(
+                                SessionManager.getToken(host), assignment,
+                                new AuthApiClient.BenefitClientFormCallback() {
+                                    @Override
+                                    public void onSuccess(BeneficiosCliente consumed) {
+                                        executor.execute(() -> {
+                                            database.beneficiosClienteDAO()
+                                                    .insertar(consumed);
+                                            host.runOnUiThread(() -> {
+                                                render();
+                                                Toast.makeText(host,
+                                                        "Beneficio consumido.",
+                                                        Toast.LENGTH_SHORT).show();
+                                            });
+                                        });
+                                    }
+
+                                    @Override
+                                    public void onError(String message) {
+                                        Toast.makeText(host, message,
+                                                Toast.LENGTH_LONG).show();
+                                    }
+                                }))
+                .show();
+    }
+
+    private void confirmRemoval(
+            BeneficiosCliente assignment, Beneficios benefit) {
+        int refund = benefit == null || benefit.costepuntos == null
+                ? 0 : benefit.costepuntos;
+        host.createLightDialogBuilder()
+                .setTitle("Eliminar beneficio")
+                .setMessage("Se devolverán " + refund
+                        + " puntos al cliente. ¿Deseas continuar?")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Eliminar", (dialog, which) ->
+                        apiClient.deleteBenefitClient(
+                                SessionManager.getToken(host),
+                                assignment.idbeneficioscliente,
+                                new AuthApiClient.BenefitActionCallback() {
+                                    @Override
+                                    public void onSuccess() {
+                                        executor.execute(() -> {
+                                            database.beneficiosClienteDAO()
+                                                    .eliminar(assignment);
+                                            PuntosCliente points =
+                                                    database.puntosClienteDAO()
+                                                            .obtenerPorId(clientId);
+                                            if (points == null) {
+                                                points = new PuntosCliente();
+                                                points.idcliente = clientId;
+                                            }
+                                            points.cantidadpuntos =
+                                                    (points.cantidadpuntos == null
+                                                            ? 0 : points.cantidadpuntos)
+                                                            + refund;
+                                            database.puntosClienteDAO().insertar(points);
+                                            host.runOnUiThread(() -> {
+                                                render();
+                                                Toast.makeText(host,
+                                                        "Beneficio eliminado y puntos devueltos.",
+                                                        Toast.LENGTH_LONG).show();
+                                            });
+                                        });
+                                    }
+
+                                    @Override
+                                    public void onError(String message) {
+                                        Toast.makeText(host, message,
+                                                Toast.LENGTH_LONG).show();
+                                    }
+                                }))
+                .show();
     }
 
     private String resolveBenefitTitle(Beneficios benefit,
@@ -243,84 +355,4 @@ final class BeneficiosClienteController implements AdminViewController {
         return "Beneficio #" + benefit.idbeneficio;
     }
 
-    private void redeemBenefit(Beneficios benefit) {
-        host.createLightDialogBuilder()
-                .setTitle("Confirmar canje")
-                .setMessage("¿Deseas canjear este beneficio?")
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Canjear", (dialog, which) -> {
-                    executor.execute(() -> {
-                        PuntosCliente points =
-                                database.puntosClienteDAO().obtenerPorId(clientId);
-                        int available = points == null || points.cantidadpuntos == null
-                                ? 0 : points.cantidadpuntos;
-                        int cost = benefit.costepuntos == null ? 0 : benefit.costepuntos;
-                        if (available < cost) {
-                            host.runOnUiThread(() -> Toast.makeText(host,
-                                    "Puntos insuficientes para canjear este beneficio.",
-                                    Toast.LENGTH_LONG).show());
-                            return;
-                        }
-                        BeneficiosCliente redeemed = new BeneficiosCliente();
-                        redeemed.idbeneficioscliente = nextTemporaryRedemptionId();
-                        redeemed.idbeneficio = benefit.idbeneficio;
-                        redeemed.idcliente = clientId;
-                        redeemed.fechacanje = new SimpleDateFormat(
-                                "yyyy-MM-dd", Locale.US).format(new Date());
-                        database.beneficiosClienteDAO().insertar(redeemed);
-                        PuntosCliente updated = points == null
-                                ? new PuntosCliente() : points;
-                        updated.idcliente = clientId;
-                        updated.cantidadpuntos = available - cost;
-                        database.puntosClienteDAO().insertar(updated);
-                        OperacionesPendientes.guardar(host, "beneficio_cliente",
-                                "POST", redeemed.idbeneficioscliente, redeemed);
-                        host.runOnUiThread(() -> {
-                            render();
-                            Toast.makeText(host, "Beneficio canjeado correctamente.",
-                                    Toast.LENGTH_LONG).show();
-                        });
-                        apiClient.saveBenefitClient(SessionManager.getToken(host),
-                                redeemed, new AuthApiClient.BenefitClientFormCallback() {
-                                    @Override public void onSuccess(BeneficiosCliente saved) {
-                                        executor.execute(() -> {
-                                            BeneficiosCliente temporary =
-                                                    database.beneficiosClienteDAO()
-                                                            .obtenerPorId(redeemed.idbeneficioscliente);
-                                            if (temporary != null) {
-                                                database.beneficiosClienteDAO().eliminar(temporary);
-                                            }
-                                            database.beneficiosClienteDAO().insertar(saved);
-                                            database.operacionPendienteDAO()
-                                                    .eliminarPorOperacion("beneficio_cliente",
-                                                            "POST", redeemed.idbeneficioscliente);
-                                            host.runOnUiThread(BeneficiosClienteController.this::render);
-                                        });
-                                    }
-                                    @Override public void onError(String message) {}
-                                });
-                    });
-                })
-                .show();
-    }
-
-    private void removeBenefit(Beneficios benefit) {
-        host.createLightDialogBuilder()
-                .setTitle("Eliminar beneficio")
-                .setMessage("¿Deseas eliminar este beneficio de la lista disponible?")
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Eliminar", (dialog, which) ->
-                        Toast.makeText(host, "Beneficio eliminado de la lista.",
-                                Toast.LENGTH_LONG).show())
-                .show();
-    }
-
-    private long nextTemporaryRedemptionId() {
-        long minimum = -1L;
-        for (BeneficiosCliente entry :
-                database.beneficiosClienteDAO().obtenerTodos()) {
-            if (entry.idbeneficioscliente < minimum) minimum = entry.idbeneficioscliente;
-        }
-        return minimum - 1L;
-    }
 }

@@ -1,7 +1,6 @@
 package ues.edu.sv.proyect_bs;
 
 import android.os.Bundle;
-import android.net.Uri;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ArrayAdapter;
@@ -14,8 +13,6 @@ import android.view.ViewGroup;
 import android.widget.CompoundButton;
 
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -25,30 +22,41 @@ import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.android.material.textfield.TextInputEditText;
 import ues.edu.sv.proyect_bs.data.AppDB;
+import ues.edu.sv.proyect_bs.modelos.HorarioAtencionBase;
 import ues.edu.sv.proyect_bs.modelos.TarifaPuntos;
+import ues.edu.sv.proyect_bs.modelos.TurnosBase;
 
 public class MainActivity extends AppCompatActivity {
+    private androidx.activity.result.ActivityResultLauncher<String> promotionImagePicker;
+    private ImageView selectedPromotionImage;
+    private TextView selectedPromotionImageNotice;
     private java.util.Calendar selectedWeekStart;
+    private java.util.Calendar minimumScheduleWeekStart;
+    private java.util.Calendar maximumScheduleWeekStart;
     private boolean darkMode;
     private AuthApiClient.AdminProfile loadedAdminProfile;
     private long selectedBenefitClientId;
+    private long selectedAppointmentClientId;
+    private long selectedScheduleBarberId = -1L;
     private final AdminNavigationController navigationController =
             new AdminNavigationController(this);
-    private ImageView promotionImageTarget;
-    private final ActivityResultLauncher<String> promotionImagePicker =
-            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
-                if (uri != null && promotionImageTarget != null) {
-                    promotionImageTarget.setImageURI(uri);
-                    promotionImageTarget.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    promotionImageTarget.setPadding(0, 0, 0, 0);
-                    promotionImageTarget.setColorFilter(null);
-                    promotionImageTarget.setContentDescription("Imagen promocional seleccionada");
-                }
-            });
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        promotionImagePicker = registerForActivityResult(
+                new androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+                uri -> {
+                    if (uri != null && selectedPromotionImage != null) {
+                        selectedPromotionImage.setImageURI(uri);
+                        selectedPromotionImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        selectedPromotionImage.setPadding(0, 0, 0, 0);
+                        selectedPromotionImage.setColorFilter(null);
+                        selectedPromotionImage.setVisibility(View.VISIBLE);
+                        if (selectedPromotionImageNotice != null) {
+                            selectedPromotionImageNotice.setVisibility(View.GONE);
+                        }
+                    }
+                });
         if (!SessionManager.hasAdminAccess(this)) {
             openGeneralidades();
             return;
@@ -64,6 +72,15 @@ public class MainActivity extends AppCompatActivity {
 
     AdminNavigationController getNavigationController() {
         return navigationController;
+    }
+
+    void showBarberSchedule(long barberId) {
+        selectedScheduleBarberId = barberId;
+        showScreen(R.layout.pantalla_cronograma_barbero);
+    }
+
+    long getSelectedScheduleBarberId() {
+        return selectedScheduleBarberId;
     }
 
     void configureManagementScreen(int layout) {
@@ -426,22 +443,143 @@ public class MainActivity extends AppCompatActivity {
         item.findViewById(R.id.action_edit_service).setOnClickListener(v -> showServiceForm());
     }
 
-    void configurePromotionActions(int itemId, String title, String type,
-                                           String catalog, boolean notificationsEnabled) {
-        View item = findViewById(itemId);
+    void configurePromotionActions(View item,
+            ues.edu.sv.proyect_bs.modelos.Promociones promotion,
+            String type,
+            java.util.Map<Long, String> typeNames) {
+        String title = promotion.descripcion == null || promotion.descripcion.trim().isEmpty()
+                ? "Promoción #" + promotion.idpromocion : promotion.descripcion;
+        String resolvedType = type == null || type.trim().isEmpty() ? "Sin tipo" : type;
+        boolean catalog = resolvedType.toLowerCase(java.util.Locale.ROOT).contains("cat");
+        String value;
+        if (catalog) {
+            value = promotion.producto_descuento == null
+                    || promotion.producto_descuento.trim().isEmpty()
+                    ? "Sin catálogo" : promotion.producto_descuento;
+        } else {
+            value = promotion.porcentaje == null
+                    ? "Sin porcentaje"
+                    : java.math.BigDecimal.valueOf(promotion.porcentaje)
+                            .stripTrailingZeros().toPlainString() + "%";
+        }
         ((android.widget.TextView) item.findViewById(R.id.promotion_title)).setText(title);
-        ((android.widget.TextView) item.findViewById(R.id.promotion_type)).setText("Tipo: " + type);
-        ((android.widget.TextView) item.findViewById(R.id.promotion_catalog)).setText(catalog);
+        ((android.widget.TextView) item.findViewById(R.id.promotion_type))
+                .setText("Tipo: " + resolvedType);
+        ((android.widget.TextView) item.findViewById(R.id.promotion_catalog)).setText(value);
+        TextView dates = item.findViewById(R.id.promotion_dates);
+        String start = formatPromotionDate(promotion.fecha_inicio);
+        String end = formatPromotionDate(promotion.fecha_fin);
+        if (start.isEmpty() && end.isEmpty()) {
+            dates.setVisibility(View.GONE);
+        } else {
+            dates.setVisibility(View.VISIBLE);
+            dates.setText((start.isEmpty() ? "—" : start)
+                    + " - " + (end.isEmpty() ? "—" : end));
+        }
+        ImageView imagePreview = item.findViewById(R.id.promotion_image_preview);
+        TextView imageLabel = item.findViewById(R.id.promotion_image_label);
+        if (promotion.imagenpromocionlink != null
+                && !promotion.imagenpromocionlink.trim().isEmpty()) {
+            imagePreview.setVisibility(View.VISIBLE);
+            imageLabel.setVisibility(View.GONE);
+            loadPromotionImage(promotion.imagenpromocionlink, imagePreview);
+        } else {
+            imagePreview.setImageDrawable(null);
+            imagePreview.setVisibility(View.GONE);
+            imageLabel.setVisibility(View.VISIBLE);
+            imageLabel.setText("Promoción");
+        }
         android.widget.ImageView notification = item.findViewById(R.id.promotion_notification);
+        boolean notificationsEnabled = Boolean.TRUE.equals(promotion.notificacion);
         notification.setImageResource(notificationsEnabled
                 ? R.drawable.ic_notifications : R.drawable.ic_notifications_off);
         notification.setImageTintList(android.content.res.ColorStateList.valueOf(
                 notificationsEnabled ? android.graphics.Color.rgb(213, 169, 22)
                         : android.graphics.Color.rgb(117, 117, 117)));
+        com.google.android.material.switchmaterial.SwitchMaterial activeSwitch =
+                item.findViewById(R.id.promotion_active_switch);
+        activeSwitch.setVisibility(View.VISIBLE);
+        activeSwitch.setOnCheckedChangeListener(null);
+        activeSwitch.setChecked(Boolean.TRUE.equals(promotion.estado));
+        activeSwitch.setOnCheckedChangeListener((button, checked) ->
+                showPromotionStatusConfirmation(promotion, activeSwitch, checked));
+        if (!Boolean.TRUE.equals(promotion.estado)) {
+            hostSetDisabledPromotionAppearance(item);
+        }
         item.findViewById(R.id.action_edit_promotion).setOnClickListener(v ->
-                showPromotionForm());
+                showPromotionForm(promotion, typeNames));
         item.findViewById(R.id.promotion_image).setOnClickListener(v ->
-                showPromotionForm());
+                showPromotionForm(promotion, typeNames));
+    }
+
+    private void hostSetDisabledPromotionAppearance(View item) {
+        int surfaceGray = android.graphics.Color.rgb(232, 232, 232);
+        int contentGray = android.graphics.Color.rgb(117, 117, 117);
+        if (item instanceof MaterialCardView) {
+            ((MaterialCardView) item).setCardBackgroundColor(
+                    surfaceGray);
+        }
+        TextView title = item.findViewById(R.id.promotion_title);
+        TextView type = item.findViewById(R.id.promotion_type);
+        TextView detail = item.findViewById(R.id.promotion_catalog);
+        TextView dates = item.findViewById(R.id.promotion_dates);
+        TextView imageLabel = item.findViewById(R.id.promotion_image_label);
+        title.setTextColor(contentGray);
+        type.setTextColor(contentGray);
+        detail.setTextColor(contentGray);
+        detail.setCompoundDrawableTintList(
+                android.content.res.ColorStateList.valueOf(contentGray));
+        dates.setTextColor(contentGray);
+        imageLabel.setTextColor(contentGray);
+        item.findViewById(R.id.promotion_image).setBackgroundColor(surfaceGray);
+        ImageView imagePreview = item.findViewById(R.id.promotion_image_preview);
+        android.graphics.ColorMatrix grayscale = new android.graphics.ColorMatrix();
+        grayscale.setSaturation(0f);
+        imagePreview.setColorFilter(new android.graphics.ColorMatrixColorFilter(grayscale));
+        ((ImageView) item.findViewById(R.id.promotion_notification))
+                .setImageTintList(android.content.res.ColorStateList.valueOf(contentGray));
+        ((ImageView) item.findViewById(R.id.action_edit_promotion))
+                .setImageTintList(android.content.res.ColorStateList.valueOf(contentGray));
+    }
+
+    private void showPromotionStatusConfirmation(
+            ues.edu.sv.proyect_bs.modelos.Promociones promotion,
+            com.google.android.material.switchmaterial.SwitchMaterial activeSwitch,
+            boolean checked) {
+        activeSwitch.setOnCheckedChangeListener(null);
+        activeSwitch.setChecked(Boolean.TRUE.equals(promotion.estado));
+        String action = checked ? "activar" : "desactivar";
+        createLightDialogBuilder()
+                .setTitle("Cambiar estado")
+                .setMessage("¿Estás seguro de que quieres " + action
+                        + " esta promoción?")
+                .setNegativeButton("Cancelar", (dialog, which) -> {
+                    activeSwitch.setOnCheckedChangeListener(null);
+                    activeSwitch.setChecked(Boolean.TRUE.equals(promotion.estado));
+                    activeSwitch.setOnCheckedChangeListener((button, value) ->
+                            showPromotionStatusConfirmation(promotion,
+                                    activeSwitch, value));
+                })
+                .setPositiveButton("Confirmar", (dialog, which) -> {
+                    promotion.estado = checked;
+                    new Thread(() -> {
+                        AppDB database = AppDB.getInstance(MainActivity.this);
+                        String method = promotion.idpromocion > 0L ? "PUT" : "POST";
+                        database.promocionesDAO().insertar(promotion);
+                        database.operacionPendienteDAO().eliminarPorOperacion(
+                                "promocion", method, promotion.idpromocion);
+                        OperacionesPendientes.guardar(MainActivity.this,
+                                "promocion", method, promotion.idpromocion, promotion);
+                        runOnUiThread(() -> {
+                            showScreen(R.layout.pantalla_promociones);
+                            android.widget.Toast.makeText(MainActivity.this,
+                                    "El estado quedó guardado localmente y pendiente "
+                                            + "de sincronización.",
+                                    android.widget.Toast.LENGTH_LONG).show();
+                        });
+                    }).start();
+                })
+                .show();
     }
 
     void configureAdminBenefit(int itemId, String title, String points, boolean active) {
@@ -860,38 +998,52 @@ public class MainActivity extends AppCompatActivity {
     }
 
     void showWeekCalendar() {
-        java.util.Calendar today = java.util.Calendar.getInstance();
-        java.util.Calendar horizonEnd = java.util.Calendar.getInstance();
-        horizonEnd.add(java.util.Calendar.MONTH, 1);
-        horizonEnd.set(java.util.Calendar.DAY_OF_MONTH,
-                horizonEnd.getActualMaximum(java.util.Calendar.DAY_OF_MONTH));
-        java.util.Calendar minimum = getWeekStart(today);
-        android.widget.DatePicker datePicker = new android.widget.DatePicker(this);
-        datePicker.init(
-                today.get(java.util.Calendar.YEAR),
-                today.get(java.util.Calendar.MONTH),
-                today.get(java.util.Calendar.DAY_OF_MONTH),
-                null);
-        datePicker.setMinDate(minimum.getTimeInMillis());
-        datePicker.setMaxDate(horizonEnd.getTimeInMillis());
+        new Thread(() -> {
+            AppDB database = AppDB.getInstance(this);
+            String minimum = database.horarioAtencionDiarioDAO().obtenerFechaMinima();
+            String maximum = database.horarioAtencionDiarioDAO().obtenerFechaMaxima();
+            runOnUiThread(() -> {
+                loadScheduleBounds(minimum, maximum);
+                java.util.Calendar today = java.util.Calendar.getInstance();
+                java.util.Calendar initial = getWeekStart(today);
+                clampSelectedWeekStart();
+                if (selectedWeekStart != null) {
+                    initial = (java.util.Calendar) selectedWeekStart.clone();
+                }
+                android.widget.DatePicker datePicker = new android.widget.DatePicker(this);
+                datePicker.init(
+                        initial.get(java.util.Calendar.YEAR),
+                        initial.get(java.util.Calendar.MONTH),
+                        initial.get(java.util.Calendar.DAY_OF_MONTH),
+                        null);
+                if (minimumScheduleWeekStart != null) {
+                    datePicker.setMinDate(minimumScheduleWeekStart.getTimeInMillis());
+                }
+                if (maximumScheduleWeekStart != null) {
+                    java.util.Calendar maximumDate = (java.util.Calendar) maximumScheduleWeekStart.clone();
+                    maximumDate.add(java.util.Calendar.DAY_OF_MONTH, 6);
+                    datePicker.setMaxDate(maximumDate.getTimeInMillis());
+                }
 
-        androidx.appcompat.app.AlertDialog picker = new MaterialAlertDialogBuilder(this)
-                .setTitle("Seleccionar semana")
-                .setView(datePicker)
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Aceptar", (dialog, which) -> {
-                    java.util.Calendar selectedDate = java.util.Calendar.getInstance();
-                    selectedDate.set(
-                            datePicker.getYear(),
-                            datePicker.getMonth(),
-                            datePicker.getDayOfMonth());
-                    selectedWeekStart = getWeekStart(selectedDate);
-                    clampSelectedWeekStart();
-                    updateWeekSelector();
-                })
-                .create();
-        picker.setOnShowListener(dialog -> setPickerWindowWidth(picker));
-        picker.show();
+                androidx.appcompat.app.AlertDialog picker = new MaterialAlertDialogBuilder(this)
+                        .setTitle("Seleccionar semana")
+                        .setView(datePicker)
+                        .setNegativeButton("Cancelar", null)
+                        .setPositiveButton("Aceptar", (dialog, which) -> {
+                            java.util.Calendar selectedDate = java.util.Calendar.getInstance();
+                            selectedDate.set(
+                                    datePicker.getYear(),
+                                    datePicker.getMonth(),
+                                    datePicker.getDayOfMonth());
+                            selectedWeekStart = getWeekStart(selectedDate);
+                            clampSelectedWeekStart();
+                            updateWeekSelector();
+                        })
+                        .create();
+                picker.setOnShowListener(dialog -> setPickerWindowWidth(picker));
+                picker.show();
+            });
+        }).start();
     }
 
     private java.util.Calendar getWeekStart(java.util.Calendar date) {
@@ -923,6 +1075,23 @@ public class MainActivity extends AppCompatActivity {
         refreshSelectedWeek();
     }
 
+    void resetSelectedWeekToCurrent() {
+        minimumScheduleWeekStart = null;
+        maximumScheduleWeekStart = null;
+        selectedWeekStart = getWeekStart(java.util.Calendar.getInstance());
+
+        java.util.Calendar weekEnd = (java.util.Calendar) selectedWeekStart.clone();
+        weekEnd.add(java.util.Calendar.DAY_OF_MONTH, 6);
+        java.text.SimpleDateFormat format = new java.text.SimpleDateFormat(
+                "dd/MM", java.util.Locale.getDefault());
+        android.widget.TextView weekLabel = findViewById(R.id.action_select_week);
+        if (weekLabel != null) {
+            weekLabel.setText("Sem " + format.format(selectedWeekStart.getTime())
+                    + "-" + format.format(weekEnd.getTime()));
+        }
+        refreshSelectedWeek();
+    }
+
     private void ensureSelectedWeekStart() {
         if (selectedWeekStart == null) {
             selectedWeekStart = getWeekStart(java.util.Calendar.getInstance());
@@ -931,21 +1100,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void clampSelectedWeekStart() {
-        java.util.Calendar minimum = getWeekStart(java.util.Calendar.getInstance());
-        java.util.Calendar horizonEnd = java.util.Calendar.getInstance();
-        horizonEnd.add(java.util.Calendar.MONTH, 1);
-        horizonEnd.set(java.util.Calendar.DAY_OF_MONTH,
-                horizonEnd.getActualMaximum(java.util.Calendar.DAY_OF_MONTH));
-        java.util.Calendar maximum = getWeekStart(horizonEnd);
-
         selectedWeekStart.set(java.util.Calendar.HOUR_OF_DAY, 0);
         selectedWeekStart.set(java.util.Calendar.MINUTE, 0);
         selectedWeekStart.set(java.util.Calendar.SECOND, 0);
         selectedWeekStart.set(java.util.Calendar.MILLISECOND, 0);
-        if (selectedWeekStart.before(minimum)) {
-            selectedWeekStart = (java.util.Calendar) minimum.clone();
-        } else if (selectedWeekStart.after(maximum)) {
-            selectedWeekStart = (java.util.Calendar) maximum.clone();
+        if (minimumScheduleWeekStart != null && selectedWeekStart.before(minimumScheduleWeekStart)) {
+            selectedWeekStart = (java.util.Calendar) minimumScheduleWeekStart.clone();
+        }
+        if (maximumScheduleWeekStart != null && selectedWeekStart.after(maximumScheduleWeekStart)) {
+            selectedWeekStart = (java.util.Calendar) maximumScheduleWeekStart.clone();
         }
     }
 
@@ -968,6 +1131,8 @@ public class MainActivity extends AppCompatActivity {
         new Thread(() -> {
             ues.edu.sv.proyect_bs.data.AppDB database =
                     ues.edu.sv.proyect_bs.data.AppDB.getInstance(this);
+            String minimum = database.horarioAtencionDiarioDAO().obtenerFechaMinima();
+            String maximum = database.horarioAtencionDiarioDAO().obtenerFechaMaxima();
             java.util.List<ues.edu.sv.proyect_bs.modelos.HorarioAtencionDiario> rows =
                     database.horarioAtencionDiarioDAO().obtenerEntreFechas(desde, hasta);
             java.util.Map<String, ues.edu.sv.proyect_bs.modelos.HorarioAtencionDiario> byDate =
@@ -976,7 +1141,23 @@ public class MainActivity extends AppCompatActivity {
                 byDate.put(row.fecha, row);
             }
             runOnUiThread(() -> {
+                loadScheduleBounds(minimum, maximum);
+                clampSelectedWeekStart();
+                if (selectedWeekStart.compareTo(first) != 0) {
+                    java.text.SimpleDateFormat format = new java.text.SimpleDateFormat(
+                            "dd/MM", java.util.Locale.getDefault());
+                    java.util.Calendar weekEnd = (java.util.Calendar) selectedWeekStart.clone();
+                    weekEnd.add(java.util.Calendar.DAY_OF_MONTH, 6);
+                    android.widget.TextView weekLabel = findViewById(R.id.action_select_week);
+                    if (weekLabel != null) {
+                        weekLabel.setText("Sem " + format.format(selectedWeekStart.getTime())
+                                + "-" + format.format(weekEnd.getTime()));
+                    }
+                    refreshSelectedWeek();
+                    return;
+                }
                 int activeDays = 0;
+                int generatedDays = 0;
                 java.text.SimpleDateFormat labelFormat = new java.text.SimpleDateFormat(
                         "EEE dd/MM/yyyy", new java.util.Locale("es", "ES"));
                 for (int index = 0; index < cardIds.length; index++) {
@@ -985,16 +1166,45 @@ public class MainActivity extends AppCompatActivity {
                     String iso = isoFormat.format(date.getTime());
                     ues.edu.sv.proyect_bs.modelos.HorarioAtencionDiario row = byDate.get(iso);
                     bindDailyShiftCard(cardIds[index], date, row);
-                    if (row != null && Boolean.TRUE.equals(row.estado)) {
+                    if (row != null) {
+                        generatedDays++;
+                    }
+                    if (!isPastDate(date)
+                            && row != null
+                            && Boolean.TRUE.equals(row.estado)) {
                         activeDays++;
                     }
                 }
                 android.widget.TextView summary = findViewById(R.id.week_days_summary);
                 if (summary != null) {
-                    summary.setText("Días " + activeDays + "/7");
+                    summary.setText("Días " + activeDays + "/" + generatedDays);
                 }
             });
         }).start();
+    }
+
+    private void loadScheduleBounds(String minimum, String maximum) {
+        java.text.SimpleDateFormat isoFormat = new java.text.SimpleDateFormat(
+                "yyyy-MM-dd", java.util.Locale.US);
+        minimumScheduleWeekStart = null;
+        maximumScheduleWeekStart = null;
+        try {
+            if (minimum != null) {
+                java.util.Date minimumDate = isoFormat.parse(minimum);
+                java.util.Calendar minimumCalendar = java.util.Calendar.getInstance();
+                minimumCalendar.setTime(minimumDate);
+                minimumScheduleWeekStart = getWeekStart(minimumCalendar);
+            }
+            if (maximum != null) {
+                java.util.Date maximumDate = isoFormat.parse(maximum);
+                java.util.Calendar maximumCalendar = java.util.Calendar.getInstance();
+                maximumCalendar.setTime(maximumDate);
+                maximumScheduleWeekStart = getWeekStart(maximumCalendar);
+            }
+        } catch (java.text.ParseException ignored) {
+            minimumScheduleWeekStart = null;
+            maximumScheduleWeekStart = null;
+        }
     }
 
     private void bindDailyShiftCard(int cardId, java.util.Calendar date,
@@ -1003,19 +1213,55 @@ public class MainActivity extends AppCompatActivity {
         if (card == null) {
             return;
         }
-        java.text.SimpleDateFormat labelFormat = new java.text.SimpleDateFormat(
-                "EEE dd/MM/yyyy", new java.util.Locale("es", "ES"));
+        card.setVisibility(row == null ? View.GONE : View.VISIBLE);
+        if (row == null) {
+            return;
+        }
+        boolean past = isPastDate(date);
         TextView dateView = card.findViewById(R.id.daily_shift_date);
         TextView hoursView = card.findViewById(R.id.daily_shift_hours);
         TextView breakView = card.findViewById(R.id.daily_shift_break);
+        TextView avatarView = card.findViewById(R.id.disabled_daily_avatar);
+        TextView workStatusView = card.findViewById(R.id.daily_shift_work_status);
         SwitchMaterial activeSwitch = card.findViewById(R.id.daily_shift_active);
+        java.text.SimpleDateFormat labelFormat = new java.text.SimpleDateFormat(
+                "EEE dd/MM/yyyy", new java.util.Locale("es", "ES"));
         dateView.setText(labelFormat.format(date.getTime()));
+        avatarView.setText(getDayInitial(date));
+
+        if (past) {
+            setDisabledCard(card, -1);
+            activeSwitch.setVisibility(View.GONE);
+            activeSwitch.setEnabled(false);
+            activeSwitch.setOnCheckedChangeListener(null);
+            View editView = card.findViewById(R.id.action_edit_daily_shift);
+            editView.setVisibility(View.GONE);
+            editView.setEnabled(false);
+            editView.setOnClickListener(null);
+            setPastWorkStatus(workStatusView, row.estado);
+        } else {
+            activeSwitch.setVisibility(View.VISIBLE);
+            activeSwitch.setEnabled(true);
+            View editView = card.findViewById(R.id.action_edit_daily_shift);
+            editView.setVisibility(View.VISIBLE);
+            editView.setEnabled(true);
+            editView.setAlpha(1f);
+            workStatusView.setVisibility(View.GONE);
+        }
 
         if (row == null) {
             hoursView.setText("Sin horario generado");
             breakView.setText("Sin receso");
+            activeSwitch.setOnCheckedChangeListener(null);
             activeSwitch.setChecked(false);
             card.findViewById(R.id.action_edit_daily_shift).setOnClickListener(null);
+            if (!past) {
+                applyInactiveEditableDailyShiftAppearance(card);
+                activeSwitch.setEnabled(true);
+                View editView = card.findViewById(R.id.action_edit_daily_shift);
+                editView.setEnabled(true);
+                editView.setAlpha(1f);
+            }
             return;
         }
 
@@ -1025,12 +1271,163 @@ public class MainActivity extends AppCompatActivity {
                 : "Sin receso");
         activeSwitch.setOnCheckedChangeListener(null);
         activeSwitch.setChecked(Boolean.TRUE.equals(row.estado));
+        if (past) {
+            return;
+        }
+        activeSwitch.setEnabled(true);
+        View editView = card.findViewById(R.id.action_edit_daily_shift);
+        editView.setEnabled(true);
+        editView.setAlpha(1f);
+        if (!Boolean.TRUE.equals(row.estado)) {
+            applyInactiveEditableDailyShiftAppearance(card);
+            activeSwitch.setEnabled(true);
+            editView.setEnabled(true);
+            editView.setAlpha(1f);
+        } else {
+            applyActiveDailyShiftAppearance(card);
+        }
         activeSwitch.setOnCheckedChangeListener((button, checked) -> {
             row.estado = checked;
+            if (checked) {
+                applyActiveDailyShiftAppearance(card);
+            } else {
+                applyInactiveEditableDailyShiftAppearance(card);
+                activeSwitch.setEnabled(true);
+                editView.setEnabled(true);
+                editView.setAlpha(1f);
+            }
             persistDailyShift(row);
         });
         card.findViewById(R.id.action_edit_daily_shift).setOnClickListener(v ->
                 showDailyShiftForm(row));
+    }
+
+    private void applyActiveDailyShiftAppearance(View card) {
+        if (card instanceof MaterialCardView) {
+            MaterialCardView materialCard = (MaterialCardView) card;
+            materialCard.setCardBackgroundColor(darkMode
+                    ? android.graphics.Color.rgb(35, 38, 43)
+                    : android.graphics.Color.WHITE);
+            materialCard.setStrokeColor(darkMode
+                    ? android.graphics.Color.rgb(61, 66, 74)
+                    : android.graphics.Color.rgb(181, 181, 181));
+        }
+
+        card.setAlpha(1f);
+        TextView dateView = card.findViewById(R.id.daily_shift_date);
+        TextView hoursView = card.findViewById(R.id.daily_shift_hours);
+        TextView breakView = card.findViewById(R.id.daily_shift_break);
+        TextView avatarView = card.findViewById(R.id.disabled_daily_avatar);
+        View editView = card.findViewById(R.id.action_edit_daily_shift);
+
+        dateView.setTextColor(darkMode
+                ? android.graphics.Color.rgb(238, 238, 238)
+                : android.graphics.Color.rgb(119, 119, 119));
+        hoursView.setTextColor(android.graphics.Color.rgb(213, 169, 22));
+        hoursView.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(
+                android.graphics.Color.rgb(213, 169, 22)));
+        breakView.setTextColor(android.graphics.Color.rgb(20, 122, 62));
+        breakView.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(
+                android.graphics.Color.rgb(20, 122, 62)));
+
+        avatarView.setBackgroundResource(R.drawable.bg_module_staff);
+        avatarView.setTextColor(android.graphics.Color.rgb(25, 122, 138));
+        avatarView.setBackgroundTintList(null);
+
+        editView.setVisibility(View.VISIBLE);
+        editView.setEnabled(true);
+        editView.setAlpha(1f);
+        View switchView = card.findViewById(R.id.daily_shift_active);
+        switchView.setVisibility(View.VISIBLE);
+        switchView.setEnabled(true);
+    }
+
+    private void applyInactiveEditableDailyShiftAppearance(View card) {
+        if (card instanceof MaterialCardView) {
+            MaterialCardView materialCard = (MaterialCardView) card;
+            materialCard.setCardBackgroundColor(darkMode
+                    ? android.graphics.Color.rgb(35, 38, 43)
+                    : android.graphics.Color.WHITE);
+            materialCard.setStrokeColor(darkMode
+                    ? android.graphics.Color.rgb(61, 66, 74)
+                    : android.graphics.Color.rgb(181, 181, 181));
+        }
+
+        card.setAlpha(1f);
+        TextView dateView = card.findViewById(R.id.daily_shift_date);
+        TextView hoursView = card.findViewById(R.id.daily_shift_hours);
+        TextView breakView = card.findViewById(R.id.daily_shift_break);
+        TextView avatarView = card.findViewById(R.id.disabled_daily_avatar);
+        View editView = card.findViewById(R.id.action_edit_daily_shift);
+        View switchView = card.findViewById(R.id.daily_shift_active);
+
+        int gray = android.graphics.Color.rgb(117, 117, 117);
+        dateView.setTextColor(gray);
+        hoursView.setTextColor(gray);
+        hoursView.setCompoundDrawableTintList(
+                android.content.res.ColorStateList.valueOf(gray));
+        breakView.setTextColor(gray);
+        breakView.setCompoundDrawableTintList(
+                android.content.res.ColorStateList.valueOf(gray));
+
+        avatarView.setBackgroundResource(R.drawable.bg_module_staff);
+        avatarView.setBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(android.graphics.Color.rgb(190, 190, 190)));
+        avatarView.setTextColor(gray);
+
+        switchView.setVisibility(View.VISIBLE);
+        switchView.setEnabled(true);
+        editView.setVisibility(View.VISIBLE);
+        editView.setEnabled(true);
+        editView.setAlpha(1f);
+    }
+
+    private void setPastWorkStatus(TextView statusView, Boolean worked) {
+        statusView.setVisibility(View.VISIBLE);
+        boolean isWorked = Boolean.TRUE.equals(worked);
+        statusView.setText(isWorked ? "Se trabajó" : "No se trabajó");
+
+        android.graphics.drawable.GradientDrawable background =
+                new android.graphics.drawable.GradientDrawable();
+        background.setCornerRadius(12f * getResources().getDisplayMetrics().density);
+        if (isWorked) {
+            statusView.setTextColor(android.graphics.Color.rgb(20, 122, 62));
+            background.setColor(darkMode
+                    ? android.graphics.Color.rgb(35, 78, 52)
+                    : android.graphics.Color.rgb(220, 245, 228));
+        } else {
+            statusView.setTextColor(android.graphics.Color.rgb(180, 55, 55));
+            background.setColor(darkMode
+                    ? android.graphics.Color.rgb(82, 48, 48)
+                    : android.graphics.Color.rgb(248, 224, 224));
+        }
+        statusView.setBackground(background);
+    }
+
+    private boolean isPastDate(java.util.Calendar date) {
+        java.util.Calendar today = java.util.Calendar.getInstance();
+        today.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        today.set(java.util.Calendar.MINUTE, 0);
+        today.set(java.util.Calendar.SECOND, 0);
+        today.set(java.util.Calendar.MILLISECOND, 0);
+        java.util.Calendar candidate = (java.util.Calendar) date.clone();
+        candidate.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        candidate.set(java.util.Calendar.MINUTE, 0);
+        candidate.set(java.util.Calendar.SECOND, 0);
+        candidate.set(java.util.Calendar.MILLISECOND, 0);
+        return candidate.before(today);
+    }
+
+    private String getDayInitial(java.util.Calendar date) {
+        int day = date.get(java.util.Calendar.DAY_OF_WEEK);
+        if (day == java.util.Calendar.MONDAY) return "L";
+        if (day == java.util.Calendar.TUESDAY) return "M";
+        if (day == java.util.Calendar.WEDNESDAY) return "X";
+        if (day == java.util.Calendar.THURSDAY) return "J";
+        if (day == java.util.Calendar.FRIDAY) return "V";
+        if (day == java.util.Calendar.SATURDAY) return "S";
+        if (day == java.util.Calendar.SUNDAY) return "D";
+        return "";
     }
 
     interface ClientFormListener {
@@ -1243,7 +1640,9 @@ public class MainActivity extends AppCompatActivity {
         View content = android.view.LayoutInflater.from(modalContext)
                 .inflate(R.layout.modal_admin_standard, null);
         ((TextView) content.findViewById(R.id.modal_admin_title))
-                .setText(editing ? "Datos del Barbero" : "Ingresar Nuevo Barbero");
+                .setText(editing ? "Datos del Barbero"
+                        : barber == null ? "Ingresar Nuevo Barbero"
+                                : "Completar Barbero Pendiente");
         LinearLayout fields = content.findViewById(R.id.modal_admin_fields);
         EditText[] inputs = new EditText[8];
         Spinner[] documentSpinner = {null};
@@ -1539,7 +1938,7 @@ public class MainActivity extends AppCompatActivity {
         return date;
     }
 
-    private void styleModalButtons(androidx.appcompat.app.AlertDialog dialog) {
+    void styleModalButtons(androidx.appcompat.app.AlertDialog dialog) {
         Button positive = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE);
         Button negative = dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE);
         configureModalButton(positive, "#287F8D");
@@ -1626,11 +2025,493 @@ public class MainActivity extends AppCompatActivity {
     }
 
     void showBaseShiftForm() {
-        showStandardForm("Administracion Turnos Base", "Guardar",
-                new String[]{"Apertura", "Cierre", "Inicio Receso", "Fin Receso",
-                        "Horario Apertura", "Horario Cierre"},
-                new String[]{"9:00 a.m.", "7:00 p.m.", "11:00 a.m.", "12:00 p.m.",
-                        "9:00 a.m. - 2:15 p.m.", "1:45 p.m. - 7:00 p.m."});
+        AppDB database = AppDB.getInstance(this);
+        java.util.concurrent.ExecutorService executor =
+                java.util.concurrent.Executors.newSingleThreadExecutor();
+        executor.execute(() -> {
+            ues.edu.sv.proyect_bs.modelos.HorarioAtencionBase attention =
+                    database.horarioAtencionBaseDAO().obtenerTodos().stream()
+                            .findFirst().orElse(null);
+            java.util.List<ues.edu.sv.proyect_bs.modelos.TurnosBase> turns =
+                    database.turnosBaseDAO().obtenerTodos();
+            turns.sort(java.util.Comparator.comparingLong(turn ->
+                    turn.idturnosbase));
+            runOnUiThread(() -> showBaseShiftForm(attention, turns));
+        });
+    }
+
+    private void showBaseShiftForm(
+            ues.edu.sv.proyect_bs.modelos.HorarioAtencionBase attention,
+            java.util.List<ues.edu.sv.proyect_bs.modelos.TurnosBase> turns) {
+        android.content.Context modalContext = createLightModalContext();
+        View content = android.view.LayoutInflater.from(modalContext)
+                .inflate(R.layout.modal_admin_standard, null);
+        TextView titleView = content.findViewById(R.id.modal_admin_title);
+        LinearLayout fields = content.findViewById(R.id.modal_admin_fields);
+        titleView.setText("Administracion Turnos Base");
+
+        TextView attentionTitle = new TextView(modalContext);
+        attentionTitle.setText("Horas de Atencion Base");
+        attentionTitle.setTextColor(android.graphics.Color.parseColor("#263248"));
+        attentionTitle.setTextSize(16);
+        attentionTitle.setPadding(0, dp(8), 0, dp(2));
+        fields.addView(attentionTitle);
+
+        LinearLayout attentionRow = createClientModalRow(modalContext);
+        EditText attentionOpening = (EditText) createLabeledClientModalField(
+                modalContext, attentionRow, "Apertura",
+                toDisplayTime(attention == null ? null : attention.apertura));
+        configureModalTimeField(modalContext, attentionOpening);
+        EditText attentionClosing = (EditText) createLabeledClientModalField(
+                modalContext, attentionRow, "Cierre",
+                toDisplayTime(attention == null ? null : attention.cierre));
+        configureModalTimeField(modalContext, attentionClosing);
+        fields.addView(attentionRow);
+
+        LinearLayout recesoHeader = new LinearLayout(modalContext);
+        recesoHeader.setOrientation(LinearLayout.HORIZONTAL);
+        recesoHeader.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        recesoHeader.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        recesoHeader.setPadding(0, dp(8), 0, dp(2));
+
+        TextView recesoLabel = new TextView(modalContext);
+        recesoLabel.setText("Receso Base");
+        recesoLabel.setTextColor(android.graphics.Color.parseColor("#263248"));
+        recesoLabel.setTextSize(16);
+        LinearLayout.LayoutParams recesoLabelParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        recesoHeader.addView(recesoLabel, recesoLabelParams);
+
+        SwitchMaterial recesoSwitch = new SwitchMaterial(modalContext);
+        recesoSwitch.setChecked(attention != null
+                && Boolean.TRUE.equals(attention.recesobase));
+        recesoSwitch.setThumbTintList(android.content.res.ColorStateList.valueOf(
+                android.graphics.Color.WHITE));
+        recesoSwitch.setTrackTintList(new android.content.res.ColorStateList(
+                new int[][]{
+                        new int[]{android.R.attr.state_checked},
+                        new int[]{}
+                },
+                new int[]{
+                        android.graphics.Color.parseColor("#287F8D"),
+                        android.graphics.Color.parseColor("#B7BDC5")
+                }));
+        recesoHeader.addView(recesoSwitch);
+        fields.addView(recesoHeader);
+
+        LinearLayout recesoRow = createClientModalRow(modalContext);
+        EditText recesoStart = (EditText) createLabeledClientModalField(
+                modalContext, recesoRow, "Inicio",
+                toDisplayTime(attention == null ? null : attention.inicioreceso));
+        configureModalTimeField(modalContext, recesoStart);
+        EditText recesoEnd = (EditText) createLabeledClientModalField(
+                modalContext, recesoRow, "Fin",
+                toDisplayTime(attention == null ? null : attention.finreceso));
+        configureModalTimeField(modalContext, recesoEnd);
+        fields.addView(recesoRow);
+        recesoRow.setVisibility(recesoSwitch.isChecked() ? View.VISIBLE : View.GONE);
+        recesoSwitch.setOnCheckedChangeListener((button, checked) ->
+                recesoRow.setVisibility(checked ? View.VISIBLE : View.GONE));
+
+        java.util.List<EditText> turnStartInputs = new java.util.ArrayList<>();
+        java.util.List<EditText> turnEndInputs = new java.util.ArrayList<>();
+        for (int i = 0; i < turns.size(); i++) {
+            ues.edu.sv.proyect_bs.modelos.TurnosBase baseTurn = turns.get(i);
+            TextView turnTitle = new TextView(modalContext);
+            turnTitle.setText(baseTurn.enunciadoturno == null
+                    || baseTurn.enunciadoturno.trim().isEmpty()
+                            ? "Turno " + (i + 1)
+                            : baseTurn.enunciadoturno);
+            turnTitle.setTextColor(android.graphics.Color.parseColor("#263248"));
+            turnTitle.setTextSize(16);
+            turnTitle.setPadding(0, dp(8), 0, dp(2));
+            fields.addView(turnTitle);
+
+            LinearLayout turnRow = createClientModalRow(modalContext);
+            EditText turnStart = (EditText) createLabeledClientModalField(
+                    modalContext, turnRow, "Inicio",
+                    toDisplayTime(baseTurn.inicio));
+            configureModalTimeField(modalContext, turnStart);
+            EditText turnEnd = (EditText) createLabeledClientModalField(
+                    modalContext, turnRow, "Fin",
+                    toDisplayTime(baseTurn.fin));
+            configureModalTimeField(modalContext, turnEnd);
+            fields.addView(turnRow);
+            turnStartInputs.add(turnStart);
+            turnEndInputs.add(turnEnd);
+        }
+
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(modalContext)
+                .setView(content)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar", null)
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            styleModalButtons(dialog);
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+                    .setOnClickListener(v -> {
+                        String attentionOpeningValue =
+                                fromDisplayTime(attentionOpening.getText().toString());
+                        String attentionClosingValue =
+                                fromDisplayTime(attentionClosing.getText().toString());
+                        if (attentionOpeningValue.isEmpty()) {
+                            showFieldError(attentionOpening,
+                                    "Apertura base: selecciona una hora de apertura.");
+                            return;
+                        }
+                        if (attentionClosingValue.isEmpty()) {
+                            showFieldError(attentionClosing,
+                                    "Cierre base: selecciona una hora de cierre.");
+                            return;
+                        }
+                        boolean hasBreak = recesoSwitch.isChecked();
+                        String breakStartValue =
+                                fromDisplayTime(recesoStart.getText().toString());
+                        String breakEndValue =
+                                fromDisplayTime(recesoEnd.getText().toString());
+                        if (hasBreak && breakStartValue.isEmpty()) {
+                            showFieldError(recesoStart,
+                                    "Inicio Receso: selecciona una hora válida.");
+                            return;
+                        }
+                        if (hasBreak && breakEndValue.isEmpty()) {
+                            showFieldError(recesoEnd,
+                                    "Fin Receso: selecciona una hora válida.");
+                            return;
+                        }
+
+                        int baseOpening = timeToMinutes(attentionOpeningValue);
+                        int baseClosing = timeToMinutes(attentionClosingValue);
+                        if (baseOpening < 0) {
+                            showFieldError(attentionOpening,
+                                    "Apertura base: la hora seleccionada no es válida.");
+                            return;
+                        }
+                        if (baseClosing < 0) {
+                            showFieldError(attentionClosing,
+                                    "Cierre base: la hora seleccionada no es válida.");
+                            return;
+                        }
+                        if (baseOpening >= baseClosing) {
+                            showFieldError(attentionClosing,
+                                    "Cierre base: debe ser posterior a la apertura base.");
+                            return;
+                        }
+                        if (hasBreak) {
+                            int breakStart = timeToMinutes(breakStartValue);
+                            int breakEnd = timeToMinutes(breakEndValue);
+                            if (breakStart < baseOpening) {
+                                showFieldError(recesoStart,
+                                        "Inicio Receso: no puede ser menor que la apertura base.");
+                                return;
+                            }
+                            if (breakEnd > baseClosing) {
+                                showFieldError(recesoEnd,
+                                        "Fin Receso: no puede ser mayor que el cierre base.");
+                                return;
+                            }
+                            if (breakStart >= breakEnd) {
+                                showFieldError(recesoEnd,
+                                        "Fin Receso: debe ser posterior al inicio del receso.");
+                                return;
+                            }
+                        }
+                        if (turns.size() < 2) {
+                            showFieldError(attentionClosing,
+                                    "Turnos Base: se requieren al menos dos turnos cargados.");
+                            return;
+                        }
+
+                        java.util.List<ues.edu.sv.proyect_bs.modelos.TurnosBase> turnsToSave =
+                                new java.util.ArrayList<>();
+                        int previousEnd = baseOpening;
+                        for (int i = 0; i < turns.size(); i++) {
+                            ues.edu.sv.proyect_bs.modelos.TurnosBase originalTurn = turns.get(i);
+                            String turnLabel = originalTurn.enunciadoturno == null
+                                    || originalTurn.enunciadoturno.trim().isEmpty()
+                                            ? "Turno " + (i + 1)
+                                            : originalTurn.enunciadoturno.trim();
+                            String startValue =
+                                    fromDisplayTime(turnStartInputs.get(i).getText().toString());
+                            String endValue =
+                                    fromDisplayTime(turnEndInputs.get(i).getText().toString());
+                            if (startValue.isEmpty()) {
+                                showFieldError(turnStartInputs.get(i),
+                                        turnLabel + " - Inicio: selecciona una hora válida.");
+                                return;
+                            }
+                            if (endValue.isEmpty()) {
+                                showFieldError(turnEndInputs.get(i),
+                                        turnLabel + " - Fin: selecciona una hora válida.");
+                                return;
+                            }
+                            int start = timeToMinutes(startValue);
+                            int end = timeToMinutes(endValue);
+                            if (start < 0) {
+                                showFieldError(turnStartInputs.get(i),
+                                        turnLabel + " - Inicio: la hora seleccionada no es válida.");
+                                return;
+                            }
+                            if (end < 0) {
+                                showFieldError(turnEndInputs.get(i),
+                                        turnLabel + " - Fin: la hora seleccionada no es válida.");
+                                return;
+                            }
+                            if (start >= end) {
+                                showFieldError(turnEndInputs.get(i),
+                                        turnLabel + " - Fin: debe ser posterior al inicio del turno.");
+                                return;
+                            }
+                            if (i == 0) {
+                                if (start < baseOpening) {
+                                    showFieldError(turnStartInputs.get(i),
+                                            turnLabel + " - Inicio: no puede ser menor que la apertura base.");
+                                    return;
+                                }
+                            }
+                            if (i > 0 && start < previousEnd) {
+                                showFieldError(turnStartInputs.get(i),
+                                        turnLabel + " - Inicio: no puede ser menor que el fin del turno anterior.");
+                                return;
+                            }
+                            if (start > baseClosing) {
+                                showFieldError(turnStartInputs.get(i),
+                                        turnLabel + " - Inicio: no puede superar el cierre base.");
+                                return;
+                            }
+                            if (i == turns.size() - 1) {
+                                if (end > baseClosing) {
+                                    showFieldError(turnEndInputs.get(i),
+                                            turnLabel + " - Fin: no puede superar el cierre base.");
+                                    return;
+                                }
+                            } else {
+                                String nextStartValue =
+                                        fromDisplayTime(
+                                                turnStartInputs.get(i + 1).getText().toString());
+                                if (nextStartValue.isEmpty()) {
+                                    ues.edu.sv.proyect_bs.modelos.TurnosBase nextTurn =
+                                            turns.get(i + 1);
+                                    String nextLabel = nextTurn.enunciadoturno == null
+                                            || nextTurn.enunciadoturno.trim().isEmpty()
+                                                    ? "Turno " + (i + 2)
+                                                    : nextTurn.enunciadoturno.trim();
+                                    showFieldError(turnStartInputs.get(i + 1),
+                                            nextLabel + " - Inicio: selecciona una hora válida.");
+                                    return;
+                                }
+                                int nextStart = timeToMinutes(nextStartValue);
+                                if (nextStart < 0) {
+                                    ues.edu.sv.proyect_bs.modelos.TurnosBase nextTurn =
+                                            turns.get(i + 1);
+                                    String nextLabel = nextTurn.enunciadoturno == null
+                                            || nextTurn.enunciadoturno.trim().isEmpty()
+                                                    ? "Turno " + (i + 2)
+                                                    : nextTurn.enunciadoturno.trim();
+                                    showFieldError(turnStartInputs.get(i + 1),
+                                            nextLabel + " - Inicio: la hora seleccionada no es válida.");
+                                    return;
+                                }
+                                if (end > nextStart) {
+                                    ues.edu.sv.proyect_bs.modelos.TurnosBase nextTurn =
+                                            turns.get(i + 1);
+                                    String nextLabel = nextTurn.enunciadoturno == null
+                                            || nextTurn.enunciadoturno.trim().isEmpty()
+                                                    ? "Turno " + (i + 2)
+                                                    : nextTurn.enunciadoturno.trim();
+                                    showFieldError(turnEndInputs.get(i),
+                                            turnLabel + " - Fin: no puede ser mayor que el inicio de "
+                                                    + nextLabel + ".");
+                                    return;
+                                }
+                            }
+                            ues.edu.sv.proyect_bs.modelos.TurnosBase turnCopy =
+                                    copyBaseTurn(originalTurn);
+                            turnCopy.inicio = startValue;
+                            turnCopy.fin = endValue;
+                            turnsToSave.add(turnCopy);
+                            previousEnd = end;
+                        }
+
+                        ues.edu.sv.proyect_bs.modelos.HorarioAtencionBase attentionToSave =
+                                copyBaseAttention(attention);
+
+                        attentionToSave.apertura = attentionOpeningValue;
+                        attentionToSave.cierre = attentionClosingValue;
+                        attentionToSave.recesobase = hasBreak;
+                        attentionToSave.inicioreceso =
+                                hasBreak ? breakStartValue : null;
+                        attentionToSave.finreceso =
+                                hasBreak ? breakEndValue : null;
+
+                        if (attentionToSave.idhorarioatencionbase <= 0) {
+                            android.widget.Toast.makeText(this,
+                                    "No hay registros base cargados para editar.",
+                                    android.widget.Toast.LENGTH_LONG).show();
+                            return;
+                        }
+
+                        AuthApiClient api = new AuthApiClient();
+                        final boolean[] failed = {false};
+                        AppDB db = AppDB.getInstance(this);
+                        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+                                .setEnabled(false);
+                        java.util.List<ues.edu.sv.proyect_bs.modelos.TurnosBase> changedTurns =
+                                new java.util.ArrayList<>();
+                        for (int i = 0; i < turnsToSave.size(); i++) {
+                            if (!sameBaseTurn(turns.get(i), turnsToSave.get(i))) {
+                                changedTurns.add(turnsToSave.get(i));
+                            }
+                        }
+                        boolean attentionChanged =
+                                attention == null || !sameBaseAttention(attention, attentionToSave);
+                        int[] remaining = {changedTurns.size() + (attentionChanged ? 1 : 0)};
+
+                        if (remaining[0] == 0) {
+                            dialog.dismiss();
+                            android.widget.Toast.makeText(MainActivity.this,
+                                    "No hay cambios para guardar.",
+                                    android.widget.Toast.LENGTH_LONG).show();
+                            return;
+                        }
+
+                        if (attentionChanged) {
+                            api.saveBaseAttention(SessionManager.getToken(this), attentionToSave,
+                                    new AuthApiClient.BaseAttentionCallback() {
+                                        @Override
+                                        public void onSuccess(HorarioAtencionBase saved) {
+                                            java.util.concurrent.Executors.newSingleThreadExecutor()
+                                                    .execute(() -> db.horarioAtencionBaseDAO().actualizar(saved));
+                                            remaining[0]--;
+                                            if (remaining[0] == 0) finishBaseShiftSave(dialog, failed[0]);
+                                        }
+                                        @Override
+                                        public void onError(String message) {
+                                            failed[0] = true;
+                                            remaining[0]--;
+                                            android.widget.Toast.makeText(MainActivity.this,
+                                                    message, android.widget.Toast.LENGTH_LONG).show();
+                                            if (remaining[0] == 0) finishBaseShiftSave(dialog, true);
+                                        }
+                                    });
+                        }
+                        for (ues.edu.sv.proyect_bs.modelos.TurnosBase changedTurn : changedTurns) {
+                            api.saveBaseTurn(SessionManager.getToken(this), changedTurn,
+                                    new AuthApiClient.BaseTurnCallback() {
+                                        @Override
+                                        public void onSuccess(TurnosBase saved) {
+                                            java.util.concurrent.Executors.newSingleThreadExecutor()
+                                                    .execute(() -> db.turnosBaseDAO().actualizar(saved));
+                                            remaining[0]--;
+                                            if (remaining[0] == 0) finishBaseShiftSave(dialog, failed[0]);
+                                        }
+                                        @Override
+                                        public void onError(String message) {
+                                            failed[0] = true;
+                                            remaining[0]--;
+                                            android.widget.Toast.makeText(MainActivity.this,
+                                                    message, android.widget.Toast.LENGTH_LONG).show();
+                                            if (remaining[0] == 0) finishBaseShiftSave(dialog, true);
+                                        }
+                                    });
+                        }
+                    });
+        });
+        dialog.show();
+    }
+
+    private void finishBaseShiftSave(
+            androidx.appcompat.app.AlertDialog dialog, boolean failed) {
+        if (failed) {
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+                    .setEnabled(true);
+            return;
+        }
+        dialog.dismiss();
+        android.widget.Toast.makeText(this,
+                "Turno base guardado correctamente.",
+                android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    private int timeToMinutes(String value) {
+        if (value == null) return -1;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(\\d{2}):(\\d{2})(:\\d{2})?")
+                .matcher(value.trim());
+        if (!matcher.find()) return -1;
+        try {
+            int hour = Integer.parseInt(matcher.group(1));
+            int minute = Integer.parseInt(matcher.group(2));
+            if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return -1;
+            return hour * 60 + minute;
+        } catch (NumberFormatException exception) {
+            return -1;
+        }
+    }
+
+    private ues.edu.sv.proyect_bs.modelos.TurnosBase copyBaseTurn(
+            ues.edu.sv.proyect_bs.modelos.TurnosBase source) {
+        ues.edu.sv.proyect_bs.modelos.TurnosBase copy =
+                new ues.edu.sv.proyect_bs.modelos.TurnosBase();
+        if (source != null) {
+            copy.idturnosbase = source.idturnosbase;
+            copy.enunciadoturno = source.enunciadoturno;
+            copy.inicio = source.inicio;
+            copy.fin = source.fin;
+            copy.estado = source.estado;
+        }
+        return copy;
+    }
+
+    private ues.edu.sv.proyect_bs.modelos.HorarioAtencionBase copyBaseAttention(
+            ues.edu.sv.proyect_bs.modelos.HorarioAtencionBase source) {
+        ues.edu.sv.proyect_bs.modelos.HorarioAtencionBase copy =
+                new ues.edu.sv.proyect_bs.modelos.HorarioAtencionBase();
+        if (source != null) {
+            copy.idhorarioatencionbase = source.idhorarioatencionbase;
+            copy.apertura = source.apertura;
+            copy.cierre = source.cierre;
+            copy.recesobase = source.recesobase;
+            copy.inicioreceso = source.inicioreceso;
+            copy.finreceso = source.finreceso;
+        }
+        return copy;
+    }
+
+    private boolean sameBaseTurn(
+            ues.edu.sv.proyect_bs.modelos.TurnosBase left,
+            ues.edu.sv.proyect_bs.modelos.TurnosBase right) {
+        if (left == null || right == null) return left == right;
+        return left.idturnosbase == right.idturnosbase
+                && java.util.Objects.equals(left.enunciadoturno, right.enunciadoturno)
+                && java.util.Objects.equals(normalizeStoredTime(left.inicio),
+                        normalizeStoredTime(right.inicio))
+                && java.util.Objects.equals(normalizeStoredTime(left.fin),
+                        normalizeStoredTime(right.fin))
+                && java.util.Objects.equals(left.estado, right.estado);
+    }
+
+    private boolean sameBaseAttention(
+            ues.edu.sv.proyect_bs.modelos.HorarioAtencionBase left,
+            ues.edu.sv.proyect_bs.modelos.HorarioAtencionBase right) {
+        if (left == null || right == null) return left == right;
+        return left.idhorarioatencionbase == right.idhorarioatencionbase
+                && java.util.Objects.equals(normalizeStoredTime(left.apertura),
+                        normalizeStoredTime(right.apertura))
+                && java.util.Objects.equals(normalizeStoredTime(left.cierre),
+                        normalizeStoredTime(right.cierre))
+                && java.util.Objects.equals(left.recesobase, right.recesobase)
+                && java.util.Objects.equals(normalizeStoredTime(left.inicioreceso),
+                        normalizeStoredTime(right.inicioreceso))
+                && java.util.Objects.equals(normalizeStoredTime(left.finreceso),
+                        normalizeStoredTime(right.finreceso));
+    }
+
+    private String normalizeStoredTime(String value) {
+        if (value == null || value.trim().isEmpty()) return "";
+        return fromDisplayTime(toDisplayTime(value));
     }
 
     private void showDailyShiftForm() {
@@ -1645,30 +2526,62 @@ public class MainActivity extends AppCompatActivity {
         android.content.Context modalContext = createLightModalContext();
         View content = android.view.LayoutInflater.from(modalContext)
                 .inflate(R.layout.modal_admin_standard, null);
-        ((TextView) content.findViewById(R.id.modal_admin_title)).setText("Editar jornada");
+        ((TextView) content.findViewById(R.id.modal_admin_title))
+                .setText("Editar jornada - " + getDayName(row.fecha));
         LinearLayout fields = content.findViewById(R.id.modal_admin_fields);
-        String[] labels = {"Fecha", "Apertura", "Cierre", "Inicio Receso", "Fin Receso"};
-        String[] values = {
-                row.fecha,
-                formatTime(row.apertura),
-                formatTime(row.cierre),
-                formatTime(row.inicio),
-                formatTime(row.fin)
-        };
-        android.widget.EditText[] inputs = new android.widget.EditText[labels.length];
-        for (int index = 0; index < labels.length; index++) {
-            TextView label = new TextView(modalContext);
-            label.setText(labels[index]);
-            label.setTextColor(android.graphics.Color.parseColor("#263248"));
-            label.setTextSize(14);
-            LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(-1, -2);
-            labelParams.topMargin = dp(8);
-            fields.addView(label, labelParams);
-            inputs[index] = (android.widget.EditText) createModalField(
-                    modalContext, labels[index], values[index], false);
-            fields.addView(inputs[index], new LinearLayout.LayoutParams(-1, dp(44)));
-        }
-        inputs[0].setEnabled(false);
+
+        LinearLayout timesRow = createClientModalRow(modalContext);
+        EditText opening = (EditText) createLabeledClientModalField(
+                modalContext, timesRow, "Inicio", toDisplayTime(row.apertura));
+        configureModalTimeField(modalContext, opening);
+        EditText closing = (EditText) createLabeledClientModalField(
+                modalContext, timesRow, "Fin", toDisplayTime(row.cierre));
+        configureModalTimeField(modalContext, closing);
+        fields.addView(timesRow);
+
+        LinearLayout recesoHeader = new LinearLayout(modalContext);
+        recesoHeader.setOrientation(LinearLayout.HORIZONTAL);
+        recesoHeader.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        recesoHeader.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        recesoHeader.setPadding(0, dp(8), 0, dp(4));
+
+        TextView recesoLabel = new TextView(modalContext);
+        recesoLabel.setText("Receso");
+        recesoLabel.setTextColor(android.graphics.Color.parseColor("#263248"));
+        recesoLabel.setTextSize(16);
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        recesoHeader.addView(recesoLabel, labelParams);
+
+        SwitchMaterial recesoSwitch = new SwitchMaterial(modalContext);
+        recesoSwitch.setChecked(row.receso);
+        recesoSwitch.setThumbTintList(android.content.res.ColorStateList.valueOf(
+                android.graphics.Color.WHITE));
+        recesoSwitch.setTrackTintList(new android.content.res.ColorStateList(
+                new int[][]{
+                        new int[]{android.R.attr.state_checked},
+                        new int[]{}
+                },
+                new int[]{
+                        android.graphics.Color.parseColor("#287F8D"),
+                        android.graphics.Color.parseColor("#B7BDC5")
+                }));
+        recesoHeader.addView(recesoSwitch);
+        fields.addView(recesoHeader);
+
+        LinearLayout recesoRow = createClientModalRow(modalContext);
+        EditText breakStart = (EditText) createLabeledClientModalField(
+                modalContext, recesoRow, "Inicio Receso", toDisplayTime(row.inicio));
+        configureModalTimeField(modalContext, breakStart);
+        EditText breakEnd = (EditText) createLabeledClientModalField(
+                modalContext, recesoRow, "Fin Receso", toDisplayTime(row.fin));
+        configureModalTimeField(modalContext, breakEnd);
+        fields.addView(recesoRow);
+        recesoRow.setVisibility(row.receso ? View.VISIBLE : View.GONE);
+        recesoSwitch.setOnCheckedChangeListener((button, checked) ->
+                recesoRow.setVisibility(checked ? View.VISIBLE : View.GONE));
 
         androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(modalContext)
                 .setView(content)
@@ -1679,26 +2592,51 @@ public class MainActivity extends AppCompatActivity {
             styleModalButtons(dialog);
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
                     .setOnClickListener(button -> {
-                        String apertura = normalizeTime(inputs[1].getText().toString());
-                        String cierre = normalizeTime(inputs[2].getText().toString());
-                        String inicio = normalizeTime(inputs[3].getText().toString());
-                        String fin = normalizeTime(inputs[4].getText().toString());
-                        if (apertura == null || cierre == null) {
-                            android.widget.Toast.makeText(this,
-                                    "Ingrese apertura y cierre válidas", android.widget.Toast.LENGTH_SHORT)
-                                    .show();
+                        String openingValue = fromDisplayTime(opening.getText().toString());
+                        String closingValue = fromDisplayTime(closing.getText().toString());
+                        String breakStartValue = fromDisplayTime(breakStart.getText().toString());
+                        String breakEndValue = fromDisplayTime(breakEnd.getText().toString());
+                        if (openingValue.isEmpty() || closingValue.isEmpty()) {
+                            showFieldError(opening, "Ingresa el horario de inicio y fin.");
                             return;
                         }
-                        row.apertura = apertura;
-                        row.cierre = cierre;
-                        row.receso = inicio != null && fin != null;
-                        row.inicio = row.receso ? inicio : null;
-                        row.fin = row.receso ? fin : null;
+                        boolean hasBreak = recesoSwitch.isChecked();
+                        if (hasBreak
+                                && (breakStartValue.isEmpty() || breakEndValue.isEmpty())) {
+                            showFieldError(breakStart, "Selecciona el inicio y fin del receso.");
+                            return;
+                        }
+                        row.apertura = openingValue;
+                        row.cierre = closingValue;
+                        row.receso = hasBreak;
+                        if (hasBreak) {
+                            row.inicio = breakStartValue;
+                            row.fin = breakEndValue;
+                        }
                         persistDailyShift(row);
                         dialog.dismiss();
                     });
         });
         dialog.show();
+    }
+
+    private String getDayName(String isoDate) {
+        if (isoDate == null) {
+            return "";
+        }
+        try {
+            java.time.LocalDate date = java.time.LocalDate.parse(isoDate);
+            if (date.getDayOfWeek() == java.time.DayOfWeek.MONDAY) return "Lunes";
+            if (date.getDayOfWeek() == java.time.DayOfWeek.TUESDAY) return "Martes";
+            if (date.getDayOfWeek() == java.time.DayOfWeek.WEDNESDAY) return "Miércoles";
+            if (date.getDayOfWeek() == java.time.DayOfWeek.THURSDAY) return "Jueves";
+            if (date.getDayOfWeek() == java.time.DayOfWeek.FRIDAY) return "Viernes";
+            if (date.getDayOfWeek() == java.time.DayOfWeek.SATURDAY) return "Sábado";
+            if (date.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) return "Domingo";
+            return "";
+        } catch (Exception exception) {
+            return "";
+        }
     }
 
     private void persistDailyShift(
@@ -1891,7 +2829,7 @@ public class MainActivity extends AppCompatActivity {
         dialog.show();
     }
 
-    private void addModalFieldLabel(LinearLayout fields, android.content.Context context,
+    void addModalFieldLabel(LinearLayout fields, android.content.Context context,
             String text) {
         TextView label = new TextView(context);
         label.setText(text);
@@ -1907,11 +2845,52 @@ public class MainActivity extends AppCompatActivity {
     }
 
     void showPromotionForm() {
+        java.util.concurrent.Executors.newSingleThreadExecutor().execute(() -> {
+            AppDB database = AppDB.getInstance(this);
+            java.util.List<ues.edu.sv.proyect_bs.modelos.TipoPromocion> loadedTypes =
+                    database.tipoPromocionDAO().obtenerTodos();
+            if (loadedTypes.isEmpty() && !SessionManager.getToken(this).isEmpty()) {
+                try {
+                    org.json.JSONArray response = new AuthApiClient().getAuthorizedArray(
+                            "/tipos-promocion", SessionManager.getToken(this));
+                    com.google.gson.Gson gson = new com.google.gson.Gson();
+                    for (int index = 0; index < response.length(); index++) {
+                        org.json.JSONObject item = response.optJSONObject(index);
+                        if (item == null) {
+                            continue;
+                        }
+                        ues.edu.sv.proyect_bs.modelos.TipoPromocion type =
+                                gson.fromJson(item.toString(),
+                                        ues.edu.sv.proyect_bs.modelos.TipoPromocion.class);
+                        if (type != null && type.idtipopromocion > 0L) {
+                            database.tipoPromocionDAO().insertar(type);
+                        }
+                    }
+                    loadedTypes = database.tipoPromocionDAO().obtenerTodos();
+                } catch (Exception exception) {
+                    android.util.Log.w("Promociones",
+                            "No se pudieron cargar los tipos de promoción.",
+                            exception);
+                }
+            }
+            java.util.Map<Long, String> names = new java.util.HashMap<>();
+            for (ues.edu.sv.proyect_bs.modelos.TipoPromocion type : loadedTypes) {
+                names.put(type.idtipopromocion, type.tipo);
+            }
+            runOnUiThread(() -> showPromotionForm(null, names));
+        });
+    }
+
+    void showPromotionForm(
+            ues.edu.sv.proyect_bs.modelos.Promociones promotion,
+            java.util.Map<Long, String> typeNames) {
         android.content.Context modalContext = createLightModalContext();
         View content = android.view.LayoutInflater.from(modalContext)
                 .inflate(R.layout.modal_admin_promotion, null);
         SwitchMaterial notificationSwitch =
                 content.findViewById(R.id.modal_promotion_notification_switch);
+        SwitchMaterial activeSwitch =
+                content.findViewById(R.id.modal_promotion_active_switch);
         View notificationSection =
                 content.findViewById(R.id.modal_promotion_notification_section);
         View notificationFields =
@@ -1919,11 +2898,26 @@ public class MainActivity extends AppCompatActivity {
         ImageView notificationIcon =
                 content.findViewById(R.id.modal_promotion_notification_icon);
         ImageView promotionImage = content.findViewById(R.id.modal_promotion_image);
-        View promotionImageContainer = content.findViewById(R.id.modal_promotion_image_container);
-        promotionImageTarget = promotionImage;
-        View.OnClickListener imagePickerClick = view -> promotionImagePicker.launch("image/*");
-        promotionImage.setOnClickListener(imagePickerClick);
-        promotionImageContainer.setOnClickListener(imagePickerClick);
+        TextView promotionImageNotice =
+                content.findViewById(R.id.modal_promotion_image_notice);
+        selectedPromotionImage = promotionImage;
+        selectedPromotionImageNotice = promotionImageNotice;
+        promotionImage.setVisibility(View.VISIBLE);
+        promotionImageNotice.setVisibility(View.GONE);
+        View promotionImageContainer =
+                content.findViewById(R.id.modal_promotion_image_container);
+        View.OnClickListener choosePromotionImage = view -> {
+            if (promotionImagePicker != null) {
+                promotionImagePicker.launch("image/*");
+            }
+        };
+        promotionImage.setOnClickListener(choosePromotionImage);
+        promotionImageContainer.setOnClickListener(choosePromotionImage);
+        EditText promotionTitle = content.findViewById(R.id.modal_promotion_title);
+        if (promotion != null && promotion.imagenpromocionlink != null
+                && !promotion.imagenpromocionlink.trim().isEmpty()) {
+            loadPromotionImage(promotion.imagenpromocionlink, promotionImage);
+        }
         Spinner typeSpinner = content.findViewById(R.id.modal_promotion_type);
         configureModalSpinnerAppearance(typeSpinner);
         TextView valueLabel = content.findViewById(R.id.modal_promotion_value_label);
@@ -1932,17 +2926,50 @@ public class MainActivity extends AppCompatActivity {
         EditText valueInput = content.findViewById(R.id.modal_promotion_value);
         EditText promotionStart = content.findViewById(R.id.modal_promotion_start);
         EditText promotionEnd = content.findViewById(R.id.modal_promotion_end);
+        EditText notificationMessage = content.findViewById(R.id.modal_promotion_message);
         configureModalDateField(modalContext, promotionStart);
         configureModalDateField(modalContext, promotionEnd);
 
+        java.util.List<java.util.Map.Entry<Long, String>> typeEntries =
+                new java.util.ArrayList<>(typeNames.entrySet());
+        typeEntries.sort(java.util.Map.Entry.comparingByKey());
+        java.util.List<String> typeLabels = new java.util.ArrayList<>();
+        for (java.util.Map.Entry<Long, String> entry : typeEntries) {
+            typeLabels.add(entry.getValue());
+        }
+        if (typeLabels.isEmpty()) {
+            typeLabels.add("Tipos no disponibles");
+        }
         ArrayAdapter<String> typeAdapter = createModalSpinnerAdapter(modalContext,
-                new String[]{"Descuento", "CatÃ¡logo"});
+                typeLabels.toArray(new String[0]));
         typeSpinner.setAdapter(typeAdapter);
+        int selectedTypePosition = 0;
+        if (promotion != null) {
+            promotionTitle.setText(promotion.descripcion);
+            valueInput.setText(promotion.porcentaje == null
+                    ? "" : java.math.BigDecimal.valueOf(promotion.porcentaje)
+                            .stripTrailingZeros().toPlainString());
+            activeSwitch.setChecked(promotion.estado == null
+                    || Boolean.TRUE.equals(promotion.estado));
+            notificationSwitch.setChecked(Boolean.TRUE.equals(promotion.notificacion));
+            notificationMessage.setText(promotion.mensajenotificacion);
+            promotionStart.setText(formatPromotionDate(promotion.fecha_inicio));
+            promotionEnd.setText(formatPromotionDate(promotion.fecha_fin));
+            for (int index = 0; index < typeEntries.size(); index++) {
+                java.util.Map.Entry<Long, String> entry = typeEntries.get(index);
+                if (entry.getKey() == promotion.tipo) {
+                    selectedTypePosition = index;
+                    break;
+                }
+            }
+        }
         typeSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(android.widget.AdapterView<?> parent, View view,
                     int position, long id) {
-                    boolean catalog = position == 1;
+                    String selectedType = String.valueOf(parent.getItemAtPosition(position));
+                    boolean catalog = selectedType.toLowerCase(java.util.Locale.ROOT)
+                            .contains("cat");
                     valueLabel.setText(catalog ? "CatÃ¡logo" : "Porcentaje %");
                     if (catalog) {
                         valueInput.setVisibility(View.GONE);
@@ -1951,9 +2978,24 @@ public class MainActivity extends AppCompatActivity {
                         }
                         Spinner serviceSpinner = new Spinner(modalContext);
                         configureModalSpinnerAppearance(serviceSpinner);
-                        serviceSpinner.setAdapter(createModalSpinnerAdapter(modalContext,
-                                new String[]{"Seleccionar servicio", "Corte de Cabello",
-                                        "Combo Barba", "Corte y barba"}));
+                        java.util.List<String> services = new java.util.ArrayList<>(
+                                java.util.Arrays.asList("Seleccionar servicio",
+                                        "Corte de Cabello", "Combo Barba", "Corte y barba"));
+                        int selectedServicePosition = 0;
+                        if (promotion != null && promotion.producto_descuento != null) {
+                            String savedProduct = promotion.producto_descuento.trim();
+                            int savedIndex = services.indexOf(savedProduct);
+                            if (savedIndex < 0 && !savedProduct.isEmpty()) {
+                                services.add(savedProduct);
+                                savedIndex = services.size() - 1;
+                            }
+                            selectedServicePosition = Math.max(0, savedIndex);
+                        }
+                        serviceSpinner.setAdapter(createModalSpinnerAdapter(
+                                modalContext, services.toArray(new String[0])));
+                        if (selectedServicePosition > 0) {
+                            serviceSpinner.setSelection(selectedServicePosition);
+                        }
                         serviceSpinner.setPrompt("Seleccione un servicio");
                         serviceSpinner.setContentDescription("Selector de servicio");
                         valueContainer.addView(serviceSpinner, new android.widget.FrameLayout.LayoutParams(
@@ -1971,6 +3013,9 @@ public class MainActivity extends AppCompatActivity {
             public void onNothingSelected(android.widget.AdapterView<?> parent) {
             }
         });
+        if (selectedTypePosition < typeAdapter.getCount()) {
+            typeSpinner.setSelection(selectedTypePosition);
+        }
         notificationSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             applyPromotionNotificationState(notificationFields, notificationIcon, isChecked);
         });
@@ -1991,8 +3036,219 @@ public class MainActivity extends AppCompatActivity {
                     .setTextColor(android.graphics.Color.WHITE);
             dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)
                     .setBackgroundColor(android.graphics.Color.parseColor("#C51B20"));
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+                    .setOnClickListener(saveView -> {
+                        String title = promotionTitle.getText().toString().trim();
+                        if (title.isEmpty()) {
+                            promotionTitle.setError("Ingresa un título.");
+                            return;
+                        }
+                        String typeLabel = String.valueOf(typeSpinner.getSelectedItem());
+                        long typeId = 0L;
+                        for (java.util.Map.Entry<Long, String> entry : typeNames.entrySet()) {
+                            if (java.util.Objects.equals(entry.getValue(), typeLabel)) {
+                                typeId = entry.getKey();
+                                break;
+                            }
+                        }
+                        if (typeId <= 0L) {
+                            android.widget.Toast.makeText(this,
+                                    "No hay un tipo de promoción disponible.",
+                                    android.widget.Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        String detail = valueInput.getText().toString().trim();
+                        boolean catalog = typeLabel.toLowerCase(java.util.Locale.ROOT)
+                                .contains("cat");
+                        if (catalog) {
+                            for (int index = 0;
+                                 index < valueContainer.getChildCount(); index++) {
+                                View child = valueContainer.getChildAt(index);
+                                if (child instanceof Spinner) {
+                                    Object selected = ((Spinner) child).getSelectedItem();
+                                    if (selected != null
+                                            && !"Seleccionar servicio".contentEquals(
+                                                    String.valueOf(selected))) {
+                                        detail = String.valueOf(selected);
+                                    }
+                                }
+                            }
+                        }
+                        Double percentage = null;
+                        if (catalog) {
+                            if (detail.isEmpty()) {
+                                valueInput.setError("Selecciona un catálogo.");
+                                return;
+                            }
+                        } else {
+                            try {
+                                percentage = Double.parseDouble(detail);
+                                if (!Double.isFinite(percentage)
+                                        || percentage < 0d || percentage > 100d) {
+                                    throw new NumberFormatException();
+                                }
+                            } catch (NumberFormatException exception) {
+                                valueInput.setError("Ingresa un porcentaje entre 0 y 100.");
+                                return;
+                            }
+                        }
+                        String startDate = promotionStart.getText().toString().trim();
+                        String endDate = promotionEnd.getText().toString().trim();
+                        String startTimestamp = parsePromotionDate(startDate);
+                        String endTimestamp = parsePromotionDate(endDate);
+                        if ((!startDate.isEmpty() && startTimestamp == null)
+                                || (!endDate.isEmpty() && endTimestamp == null)) {
+                            android.widget.Toast.makeText(this, "Selecciona fechas válidas.",
+                                    android.widget.Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        if (startTimestamp != null && endTimestamp != null
+                                && java.time.LocalDateTime.parse(startTimestamp)
+                                        .isAfter(java.time.LocalDateTime.parse(endTimestamp))) {
+                            promotionEnd.setError("La fecha final debe ser posterior al inicio.");
+                            return;
+                        }
+
+                        ues.edu.sv.proyect_bs.modelos.Promociones value =
+                                promotion == null
+                                        ? new ues.edu.sv.proyect_bs.modelos.Promociones()
+                                        : copyPromotion(promotion);
+                        value.descripcion = title;
+                        value.tipo = typeId;
+                        value.producto_descuento = catalog ? detail : null;
+                        value.porcentaje = percentage;
+                        value.fecha_inicio = startTimestamp;
+                        value.fecha_fin = endTimestamp;
+                        value.notificacion = notificationSwitch.isChecked();
+                        value.mensajenotificacion = notificationSwitch.isChecked()
+                                ? notificationMessage.getText().toString().trim()
+                                : null;
+                        value.estado = activeSwitch.isChecked();
+
+                        dialog.getButton(
+                                android.content.DialogInterface.BUTTON_POSITIVE)
+                                .setEnabled(false);
+                        savePromotionLocalFirst(value, dialog);
+                    });
         });
         dialog.show();
+    }
+
+    private void savePromotionLocalFirst(
+            ues.edu.sv.proyect_bs.modelos.Promociones value,
+            androidx.appcompat.app.AlertDialog dialog) {
+        new Thread(() -> {
+            AppDB database = AppDB.getInstance(MainActivity.this);
+            if (value.idpromocion == 0L) {
+                long minimum = 0L;
+                for (ues.edu.sv.proyect_bs.modelos.Promociones existing
+                        : database.promocionesDAO().obtenerTodos()) {
+                    if (existing.idpromocion < minimum) {
+                        minimum = existing.idpromocion;
+                    }
+                }
+                value.idpromocion = minimum - 1L;
+            }
+            String method = value.idpromocion > 0L ? "PUT" : "POST";
+            database.promocionesDAO().insertar(value);
+            database.operacionPendienteDAO().eliminarPorOperacion(
+                    "promocion", method, value.idpromocion);
+            OperacionesPendientes.guardar(
+                    MainActivity.this, "promocion", method, value.idpromocion, value);
+            runOnUiThread(() -> {
+                dialog.dismiss();
+                showScreen(R.layout.pantalla_promociones);
+                android.widget.Toast.makeText(MainActivity.this,
+                        "Promoción guardada localmente.",
+                        android.widget.Toast.LENGTH_SHORT).show();
+            });
+        }).start();
+    }
+
+    private void loadPromotionImage(String imageLink, ImageView target) {
+        target.setTag(imageLink);
+        new Thread(() -> {
+            java.net.HttpURLConnection connection = null;
+            try {
+                java.net.URL base = new java.net.URL(AuthApiClient.BASE_URL + "/");
+                java.net.URL imageUrl = new java.net.URL(base, imageLink);
+                connection = (java.net.HttpURLConnection) imageUrl.openConnection();
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(10000);
+                connection.setInstanceFollowRedirects(true);
+                try (java.io.InputStream stream = connection.getInputStream()) {
+                    android.graphics.Bitmap bitmap =
+                            android.graphics.BitmapFactory.decodeStream(stream);
+                    if (bitmap == null) {
+                        throw new java.io.IOException("La imagen de promoción no es válida.");
+                    }
+                    runOnUiThread(() -> {
+                        if (imageLink.equals(target.getTag())) {
+                            target.setImageBitmap(bitmap);
+                            target.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                            target.setPadding(0, 0, 0, 0);
+                            target.setColorFilter(null);
+                        }
+                    });
+                }
+            } catch (Exception exception) {
+                android.util.Log.w("Promociones", "No se pudo cargar la imagen promocional.",
+                        exception);
+            } finally {
+                if (connection != null) {
+                    connection.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    private String formatPromotionDate(String timestamp) {
+        if (timestamp == null || timestamp.trim().isEmpty()) {
+            return "";
+        }
+        try {
+            java.time.LocalDate date = java.time.LocalDate.parse(
+                    timestamp.trim().substring(0, 10));
+            return date.format(java.time.format.DateTimeFormatter.ofPattern(
+                    "dd/MM/yyyy", java.util.Locale.getDefault()));
+        } catch (RuntimeException exception) {
+            android.util.Log.w("Promociones", "Formato de fecha promocional inválido.",
+                    exception);
+            return "";
+        }
+    }
+
+    private String parsePromotionDate(String date) {
+        if (date == null || date.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            java.time.LocalDate parsed = java.time.LocalDate.parse(date.trim(),
+                    java.time.format.DateTimeFormatter.ofPattern(
+                            "dd/MM/yyyy", java.util.Locale.getDefault()));
+            return parsed.atStartOfDay().format(
+                    java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+        } catch (RuntimeException exception) {
+            return null;
+        }
+    }
+
+    private ues.edu.sv.proyect_bs.modelos.Promociones copyPromotion(
+            ues.edu.sv.proyect_bs.modelos.Promociones source) {
+        ues.edu.sv.proyect_bs.modelos.Promociones copy =
+                new ues.edu.sv.proyect_bs.modelos.Promociones();
+        copy.idpromocion = source.idpromocion;
+        copy.imagenpromocionlink = source.imagenpromocionlink;
+        copy.descripcion = source.descripcion;
+        copy.producto_descuento = source.producto_descuento;
+        copy.notificacion = source.notificacion;
+        copy.mensajenotificacion = source.mensajenotificacion;
+        copy.estado = source.estado;
+        copy.fecha_inicio = source.fecha_inicio;
+        copy.fecha_fin = source.fecha_fin;
+        copy.porcentaje = source.porcentaje;
+        copy.tipo = source.tipo;
+        return copy;
     }
 
     private void applyPromotionNotificationState(View notificationFields,
@@ -2353,6 +3609,36 @@ public class MainActivity extends AppCompatActivity {
         android.graphics.drawable.Drawable errorIcon =
                 getDrawable(android.R.drawable.ic_dialog_alert);
         field.setError(message, errorIcon);
+        android.view.ViewParent parent = field.getParent();
+        if (parent instanceof LinearLayout) {
+            LinearLayout column = (LinearLayout) parent;
+            TextView errorView = null;
+            Object taggedError = column.getTag();
+            if (taggedError instanceof TextView) {
+                errorView = (TextView) taggedError;
+            } else {
+                errorView = new TextView(field.getContext());
+                errorView.setTextColor(android.graphics.Color.parseColor("#C62828"));
+                errorView.setTextSize(12);
+                errorView.setPadding(0, dp(4), 0, dp(2));
+                column.addView(errorView);
+                column.setTag(errorView);
+            }
+            errorView.setText(message);
+            errorView.setVisibility(View.VISIBLE);
+            final TextView visibleErrorView = errorView;
+            field.addTextChangedListener(new android.text.TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override
+                public void afterTextChanged(android.text.Editable s) {
+                    field.setError(null);
+                    visibleErrorView.setVisibility(View.GONE);
+                }
+            });
+        }
         field.requestFocus();
     }
 
@@ -2462,10 +3748,102 @@ public class MainActivity extends AppCompatActivity {
         return selectedBenefitClientId;
     }
 
-    void showPasswordForm() {
-        showStandardForm("Cambio ContraseÃ±a", "Guardar",
-                new String[]{"ContraseÃ±a Actual", "Nueva ContraseÃ±a"},
-                null);
+    void setSelectedAppointmentClientId(long clientId) {
+        selectedAppointmentClientId = clientId;
+    }
+
+    long getSelectedAppointmentClientId() {
+        return selectedAppointmentClientId;
+    }
+
+    interface PasswordChangeListener {
+        void onSubmit(String currentPassword, String newPassword,
+                      AuthApiClient.PasswordChangeCallback callback);
+    }
+
+    void showPasswordForm(PasswordChangeListener listener) {
+        android.content.Context modalContext = createLightModalContext();
+        View content = android.view.LayoutInflater.from(modalContext)
+                .inflate(R.layout.modal_admin_standard, null);
+        ((TextView) content.findViewById(R.id.modal_admin_title))
+                .setText("Cambiar contrase\u00f1a");
+        LinearLayout fields = content.findViewById(R.id.modal_admin_fields);
+        String[] labels = {"Contrase\u00f1a actual", "Nueva contrase\u00f1a"};
+        EditText[] inputs = new EditText[labels.length];
+        for (int index = 0; index < labels.length; index++) {
+            TextView label = new TextView(modalContext);
+            label.setText(labels[index]);
+            label.setTextColor(android.graphics.Color.parseColor("#263248"));
+            label.setTextSize(14);
+            LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            labelParams.topMargin = dp(8);
+            fields.addView(label, labelParams);
+
+            inputs[index] = (EditText) createModalField(
+                    modalContext, labels[index], null, true);
+            fields.addView(inputs[index], new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(44)));
+        }
+
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(modalContext)
+                .setView(content)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar", null)
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            styleModalButtons(dialog);
+            android.widget.Button saveButton = dialog.getButton(
+                    android.content.DialogInterface.BUTTON_POSITIVE);
+            saveButton.setOnClickListener(v -> {
+                String currentPassword = inputs[0].getText().toString();
+                String newPassword = inputs[1].getText().toString();
+                if (currentPassword.trim().isEmpty()) {
+                    android.widget.Toast.makeText(MainActivity.this,
+                            "Ingresa tu contraseña actual.",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (newPassword.trim().isEmpty()) {
+                    android.widget.Toast.makeText(MainActivity.this,
+                            "Ingresa la nueva contraseña.",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (newPassword.length() < 8) {
+                    android.widget.Toast.makeText(MainActivity.this,
+                            "La nueva contraseña debe tener al menos 8 caracteres.",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (currentPassword.equals(newPassword)) {
+                    android.widget.Toast.makeText(MainActivity.this,
+                            "Debe ser diferente a la contraseña actual.",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                saveButton.setEnabled(false);
+                listener.onSubmit(currentPassword, newPassword,
+                        new AuthApiClient.PasswordChangeCallback() {
+                            @Override
+                            public void onSuccess() {
+                                android.widget.Toast.makeText(MainActivity.this,
+                                        "Contraseña actualizada correctamente.",
+                                        android.widget.Toast.LENGTH_LONG).show();
+                                dialog.dismiss();
+                            }
+
+                            @Override
+                            public void onError(String message) {
+                                saveButton.setEnabled(true);
+                                android.widget.Toast.makeText(MainActivity.this, message,
+                                        android.widget.Toast.LENGTH_LONG).show();
+                            }
+                        });
+            });
+        });
+        dialog.show();
     }
 
     void showAppointmentForm() {
@@ -2581,7 +3959,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean isPasswordField(String label) {
-        return label.toLowerCase(java.util.Locale.ROOT).contains("contraseÃ±a");
+        return label.toLowerCase(java.util.Locale.ROOT).contains("contrase");
     }
 
     private void configurePasswordField(EditText field, android.content.Context context) {
@@ -2590,7 +3968,8 @@ public class MainActivity extends AppCompatActivity {
                 android.text.method.PasswordTransformationMethod.getInstance());
         field.setPadding(dp(12), 0, dp(44), 0);
         updatePasswordVisibilityIcon(field, context, passwordVisible[0]);
-        field.setContentDescription("ContraseÃ±a oculta. Tocar el icono para mostrarla");
+        field.setContentDescription(
+                "Contrase\u00f1a oculta. Tocar el icono para mostrarla");
         field.setOnTouchListener((view, event) -> {
             boolean inVisibilityArea = event.getX() >= field.getWidth() - dp(60);
             if (!inVisibilityArea) {
@@ -2605,8 +3984,8 @@ public class MainActivity extends AppCompatActivity {
                 field.setSelection(Math.min(cursorPosition, field.length()));
                 updatePasswordVisibilityIcon(field, context, passwordVisible[0]);
                 field.setContentDescription(passwordVisible[0]
-                        ? "ContraseÃ±a visible. Tocar el icono para ocultarla"
-                        : "ContraseÃ±a oculta. Tocar el icono para mostrarla");
+                        ? "Contrase\u00f1a visible. Tocar el icono para ocultarla"
+                        : "Contrase\u00f1a oculta. Tocar el icono para mostrarla");
             }
             return true;
         });
@@ -2622,7 +4001,7 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void configureModalSpinnerAppearance(Spinner spinner) {
+    void configureModalSpinnerAppearance(Spinner spinner) {
         spinner.setBackgroundResource(R.drawable.bg_admin_modal_spinner);
         spinner.setPadding(dp(12), 0, dp(36), 0);
         spinner.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -2630,7 +4009,7 @@ public class MainActivity extends AppCompatActivity {
         spinner.post(() -> spinner.setDropDownWidth(spinner.getWidth()));
     }
 
-    private ArrayAdapter<String> createModalSpinnerAdapter(
+    ArrayAdapter<String> createModalSpinnerAdapter(
             android.content.Context context, String[] options) {
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(
                 context, android.R.layout.simple_spinner_item, options) {
@@ -2829,8 +4208,8 @@ public class MainActivity extends AppCompatActivity {
         if (normalized.contains("correo")) {
             return "ejemplo@correo.com";
         }
-        if (normalized.contains("contraseÃ±a")) {
-            return "Ingrese una contraseÃ±a";
+        if (normalized.contains("contrase")) {
+            return "Ingrese una contrase\u00f1a";
         }
         if (normalized.contains("precio") || normalized.contains("coste")) {
             return "0.00";
@@ -2861,7 +4240,7 @@ public class MainActivity extends AppCompatActivity {
             return android.text.InputType.TYPE_CLASS_TEXT
                     | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;
         }
-        if (normalized.contains("contraseÃ±a")) {
+        if (normalized.contains("contrase")) {
             return android.text.InputType.TYPE_CLASS_TEXT
                     | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD;
         }
@@ -2889,7 +4268,7 @@ public class MainActivity extends AppCompatActivity {
                 | android.text.InputType.TYPE_TEXT_VARIATION_NORMAL;
     }
 
-    private android.content.Context createLightModalContext() {
+    android.content.Context createLightModalContext() {
         return new android.view.ContextThemeWrapper(this, R.style.Theme_AdminModalLight);
     }
 

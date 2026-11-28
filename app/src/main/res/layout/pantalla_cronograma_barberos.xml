@@ -10,12 +10,13 @@
         android:layout_height="34dp"
         android:layout_marginHorizontal="28dp">
         <TextView
+            android:id="@+id/schedule_active_count"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:background="@drawable/bg_filter_active_top"
             android:gravity="center"
-            android:text="Activos  2/3"
+            android:text="Activos  0/0"
             android:textColor="@android:color/white"
             android:textSize="16sp" />
         <Spinner
@@ -26,10 +27,17 @@
             android:background="@drawable/bg_filter_history_top"
             android:spinnerMode="dropdown" />
     </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:padding="12dp">
-        <include android:id="@+id/schedule_barber_one" layout="@layout/item_admin_schedule_barber" />
-        <include android:id="@+id/schedule_barber_two" layout="@layout/item_admin_schedule_barber" />
-        <include android:id="@+id/schedule_barber_three" layout="@layout/item_admin_schedule_barber" />
-    </LinearLayout>
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true"
+        android:padding="12dp">
+        <LinearLayout
+            android:id="@+id/schedule_barbers_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
     <include layout="@layout/admin_bottom_navigation" />
 </LinearLayout>

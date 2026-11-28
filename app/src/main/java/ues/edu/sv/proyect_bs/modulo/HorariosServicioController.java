@@ -30,6 +30,6 @@ final class HorariosServicioController implements AdminViewController {
         host.configureDailyShiftActions(R.id.service_daily_shift_five);
         host.configureDailyShiftActions(R.id.service_daily_shift_six);
         host.configureDailyShiftActions(R.id.service_daily_shift_seven);
-        host.refreshSelectedWeek();
+        host.resetSelectedWeekToCurrent();
     }
 }

@@ -20,11 +20,25 @@
             android:text="Ingresar Promoción"
             android:textColor="#263248"
             android:textSize="20sp" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Activa"
+            android:textColor="#263248"
+            android:textSize="14sp" />
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/modal_promotion_active_switch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:checked="true"
+            app:thumbTint="@color/service_switch_thumb"
+            app:trackTint="@color/service_switch_track" />
     </LinearLayout>
 
     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#DDD9DF" />
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="10dp" android:text="Imagen Promocional"
+        android:layout_marginTop="10dp" android:text="Imagen Promocional (vista previa local)"
         android:textColor="#263248" android:textSize="16sp" />
     <FrameLayout
         android:id="@+id/modal_promotion_image_container"
@@ -36,10 +50,22 @@
             android:id="@+id/modal_promotion_image"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:contentDescription="Agregar imagen promocional"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="Seleccionar imagen promocional"
             android:padding="22dp"
             android:src="@drawable/ic_add"
             android:tint="#888391" />
+        <TextView
+            android:id="@+id/modal_promotion_image_notice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:text="La imagen solo se muestra aquí; no se carga al servidor."
+            android:textColor="#777777"
+            android:textSize="12sp"
+            android:visibility="gone" />
     </FrameLayout>
 
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"

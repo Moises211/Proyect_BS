@@ -12,5 +12,9 @@ public class Promociones {
     public String producto_descuento;
     public Boolean notificacion;
     public String mensajenotificacion;
+    public Boolean estado;
+    public String fecha_inicio;
+    public String fecha_fin;
+    public Double porcentaje;
     public long tipo;
 }

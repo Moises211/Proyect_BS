@@ -168,8 +168,10 @@ final class ClientesController implements AdminViewController {
 
             item.findViewById(R.id.action_edit_client).setOnClickListener(v ->
                     openClientForm(row));
-            item.findViewById(R.id.action_client_appointments).setOnClickListener(v ->
-                    host.showScreen(R.layout.pantalla_citas_cliente));
+            item.findViewById(R.id.action_client_appointments).setOnClickListener(v -> {
+                    host.setSelectedAppointmentClientId(row.client.idcliente);
+                    host.showScreen(R.layout.pantalla_citas_cliente);
+            });
         }
     }
 

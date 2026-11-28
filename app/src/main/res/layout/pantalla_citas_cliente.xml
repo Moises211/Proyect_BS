@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#E4E4E4"
@@ -47,7 +48,7 @@
             android:layout_weight="1"
             android:background="@drawable/bg_filter_active_top"
             android:gravity="center"
-            android:text="Activas  -  1"
+            android:text="Activas  -  0"
             android:textColor="@android:color/white"
             android:textSize="16sp" />
         <TextView
@@ -58,7 +59,7 @@
             android:background="@drawable/bg_filter_history_top"
             android:drawableEnd="@drawable/ic_chevron_right"
             android:gravity="center"
-            android:text="Historial  -  2"
+            android:text="Historial"
             android:textColor="#252525"
             android:textSize="16sp" />
     </LinearLayout>
@@ -67,13 +68,28 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
-        <LinearLayout
-            android:id="@+id/active_appointments_content"
+        <ScrollView
             android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:fillViewport="true"
+            android:paddingBottom="88dp"
+            android:scrollbars="none">
+            <LinearLayout
+                android:id="@+id/active_appointments_content"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </ScrollView>
+        <com.google.android.material.floatingactionbutton.FloatingActionButton
+            android:id="@+id/action_add_client_appointment"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
-            <include layout="@layout/item_admin_client_appointment_active" />
-        </LinearLayout>
+            android:layout_gravity="bottom|end"
+            android:layout_margin="16dp"
+            android:contentDescription="Crear cita para este cliente"
+            android:src="@drawable/ic_add"
+            app:backgroundTint="#C51B20" />
     </FrameLayout>
 
     <include layout="@layout/admin_bottom_navigation" />

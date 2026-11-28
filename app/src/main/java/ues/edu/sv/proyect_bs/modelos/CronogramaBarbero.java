@@ -8,6 +8,7 @@ public class CronogramaBarbero {
     @PrimaryKey
     public long idcronogramabarbero;
     public String fecha;
+    public boolean estado;
     public boolean receso;
     public String horainicioreceso;
     public String horafinreceso;

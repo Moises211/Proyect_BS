@@ -3,7 +3,7 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="68dp"
+    android:layout_height="80dp"
     android:layout_marginHorizontal="16dp"
     android:layout_marginBottom="10dp"
     app:cardBackgroundColor="@android:color/white"
@@ -17,6 +17,7 @@
         android:gravity="center_vertical"
         android:paddingHorizontal="16dp">
         <ImageView
+            android:id="@+id/benefit_client_status_icon"
             android:layout_width="44dp"
             android:layout_height="44dp"
             android:background="@drawable/bg_benefit_avatar_disabled"
@@ -39,6 +40,7 @@
                 android:textSize="16sp"
                 android:textStyle="bold" />
             <TextView
+                android:id="@+id/benefit_redeemed_cost"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:drawableStart="@drawable/ic_work"
@@ -47,13 +49,38 @@
                 android:text="Costo     70 Pts"
                 android:textColor="#777777"
                 android:textSize="16sp" />
+            <TextView
+                android:id="@+id/benefit_redeemed_date"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Canjeado: 2026-01-01"
+                android:textColor="#777777"
+                android:textSize="12sp" />
         </LinearLayout>
+        <ImageView
+            android:id="@+id/action_consume_assigned_benefit"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:contentDescription="Consumir beneficio"
+            android:padding="4dp"
+            android:src="@drawable/ic_check"
+            android:tint="#197A8A" />
+        <ImageView
+            android:id="@+id/action_delete_assigned_benefit"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="4dp"
+            android:contentDescription="Eliminar beneficio asignado"
+            android:padding="4dp"
+            android:src="@drawable/ic_close"
+            android:tint="#C51B20" />
         <TextView
+            android:id="@+id/benefit_client_status_badge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_redeemed_badge"
             android:paddingHorizontal="6dp"
-            android:text="Canjeado"
+            android:text="Consumido"
             android:textColor="@android:color/white"
             android:textSize="11sp"
             android:textStyle="bold" />

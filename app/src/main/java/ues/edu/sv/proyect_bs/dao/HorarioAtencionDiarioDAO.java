@@ -10,5 +10,9 @@ import java.util.List;
     @Query("SELECT * FROM horarioatenciondiario") List<HorarioAtencionDiario> obtenerTodos();
     @Query("SELECT * FROM horarioatenciondiario WHERE fecha BETWEEN :desde AND :hasta")
     List<HorarioAtencionDiario> obtenerEntreFechas(String desde, String hasta);
+    @Query("SELECT MIN(fecha) FROM horarioatenciondiario")
+    String obtenerFechaMinima();
+    @Query("SELECT MAX(fecha) FROM horarioatenciondiario")
+    String obtenerFechaMaxima();
     @Query("SELECT * FROM horarioatenciondiario WHERE idhorarioatenciondiario = :id LIMIT 1") HorarioAtencionDiario obtenerPorId(long id);
 }

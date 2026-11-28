@@ -1,6 +1,7 @@
 package ues.edu.sv.proyect_bs;
 
 import android.graphics.Color;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.EditText;
@@ -26,6 +27,7 @@ final class BarberosController implements AdminViewController {
     private final MainActivity host;
     private final AppDB database;
     private final AuthApiClient apiClient = new AuthApiClient();
+    private final SincronizacionLocal sincronizacionLocal;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final List<BarberRow> rows = new ArrayList<>();
     private String searchText = "";
@@ -34,6 +36,7 @@ final class BarberosController implements AdminViewController {
     BarberosController(MainActivity host) {
         this.host = host;
         database = AppDB.getInstance(host);
+        sincronizacionLocal = new SincronizacionLocal(host);
     }
 
     @Override
@@ -165,40 +168,65 @@ final class BarberosController implements AdminViewController {
     }
 
     private void openBarberForm(BarberRow row) {
+        if (row != null && row.barber.idbarberos < 0L) {
+            String token = SessionManager.getToken(host);
+            sincronizacionLocal.sincronizarBarberos(token, (ok, failed) ->
+                    executor.execute(() -> {
+                        Barberos local = database.barberosDAO()
+                                .obtenerPorId(row.barber.idbarberos);
+                        if (local == null) {
+                            host.runOnUiThread(() -> {
+                                loadBarbers();
+                                Toast.makeText(host,
+                                        "El barbero ya estaba en el servidor; se actualizó la lista.",
+                                        Toast.LENGTH_LONG).show();
+                            });
+                        } else {
+                            showBarberForm(row);
+                        }
+                    }));
+            return;
+        }
+        showBarberForm(row);
+    }
+
+    private void showBarberForm(BarberRow row) {
         executor.execute(() -> {
             List<ues.edu.sv.proyect_bs.modelos.TipoDocumento> documents =
                     database.tipoDocumentoDAO().obtenerTodos();
             List<CategoriaServicio> specialties =
                     database.categoriaServicioDAO().obtenerTodos();
-            host.runOnUiThread(() -> host.showBarberForm(row != null, 
+            boolean editing = row != null && row.barber.idbarberos > 0L;
+            host.runOnUiThread(() -> host.showBarberForm(editing,
                     row == null ? null : row.barber,
                     row == null ? null : row.person,
                     documents, specialties,
                     (names, lastNames, documentId, document, email, phone, password,
                             birthDate, salary, active, specialtyId) -> {
                         executor.execute(() -> {
-                            boolean editing = row != null;
                             String originalEmail = editing
-                                    ? row.person.correo_electronico
+                                    ? row.barber.correo_electronico
                                     : "";
-                            Persona localPerson = row == null
-                                    ? new Persona() : new Persona();
+                            Persona localPerson = row == null || row.person == null
+                                    ? new Persona() : row.person;
                             Barberos localBarber = row == null
-                                    ? new Barberos() : new Barberos();
+                                    ? new Barberos() : row.barber;
                             if (editing) {
                                 localPerson.idpersona = row.person.idpersona;
                                 localBarber.idbarberos = row.barber.idbarberos;
                                 localBarber.estado = active;
-                            } else {
+                            } else if (row == null) {
                                 localPerson.idpersona = nextTemporaryPersonId();
                                 localBarber.idbarberos = nextTemporaryBarberId();
+                                localBarber.estado = active;
+                            } else {
                                 localBarber.estado = active;
                             }
                             localPerson.nombres = names;
                             localPerson.apellidos = lastNames;
                             localPerson.iddocumento = documentId;
                             localPerson.identificadordoc = document;
-                            localPerson.correo_electronico = email;
+                            localPerson.correo_electronico = null;
                             localPerson.numero_celular = phone;
                             localPerson.fecha_nacimiento = toApiBirthDate(birthDate);
                             localBarber.idpersona = localPerson.idpersona;
@@ -212,10 +240,6 @@ final class BarberosController implements AdminViewController {
                             database.barberosDAO().insertar(localBarber);
 
                             try {
-                                if (editing) {
-                                    database.operacionPendienteDAO().eliminarPorOperacion(
-                                            "barbero", "POST", localBarber.idbarberos);
-                                }
                                 org.json.JSONObject payload = new org.json.JSONObject()
                                         .put("barberId", localBarber.idbarberos)
                                         .put("personId", localPerson.idpersona)
@@ -231,15 +255,26 @@ final class BarberosController implements AdminViewController {
                                         .put("salary", salary)
                                         .put("estado", active)
                                         .put("password", password);
-                                OperacionesPendientes.guardarJson(host, "barbero",
+                                OperacionesPendientes.guardarJsonReemplazando(host, "barbero",
                                         editing ? "PUT" : "POST",
                                         localBarber.idbarberos, payload.toString());
-                            } catch (Exception ignored) {
+                            } catch (Exception exception) {
+                                Log.e("BarberosController",
+                                        "No se pudo guardar la sincronización pendiente del barbero",
+                                        exception);
+                                host.runOnUiThread(() -> host.createLightDialogBuilder()
+                                        .setTitle("Guardado local")
+                                        .setMessage("El registro quedó local, pero no se pudo "
+                                                + "preparar su sincronización. Vuelve a abrirlo "
+                                                + "y guarda de nuevo.")
+                                        .setPositiveButton("Aceptar", null)
+                                        .show());
+                                return;
                             }
                             CategoriaServicio localSpecialty =
                                     database.categoriaServicioDAO().obtenerPorId(specialtyId);
                             host.runOnUiThread(() -> {
-                                if (!editing) {
+                                if (row == null) {
                                     rows.add(new BarberRow(localBarber, localPerson,
                                             localSpecialty));
                                 } else {
@@ -247,7 +282,7 @@ final class BarberosController implements AdminViewController {
                                     row.person.apellidos = lastNames;
                                     row.person.iddocumento = documentId;
                                     row.person.identificadordoc = document;
-                                    row.person.correo_electronico = email;
+                                    row.person.correo_electronico = null;
                                     row.person.numero_celular = phone;
                                     row.person.fecha_nacimiento = toApiBirthDate(birthDate);
                                     row.barber.correo_electronico = email;
@@ -308,16 +343,17 @@ final class BarberosController implements AdminViewController {
 
                                         @Override
                                         public void onError(String message) {
+                                            sincronizacionLocal.sincronizarBarberos(token,
+                                                    (ok, failed) -> loadBarbers());
                                             host.runOnUiThread(() -> {
                                                 if (message.startsWith("[API]")) {
-                                                    executor.execute(() -> database.operacionPendienteDAO()
-                                                            .eliminarPorOperacion(
-                                                                    "barbero",
-                                                                    editing ? "PUT" : "POST",
-                                                                    localBarber.idbarberos));
                                                     host.createLightDialogBuilder()
-                                                            .setTitle("Error al guardar")
-                                                            .setMessage(message.substring(5).trim())
+                                                            .setTitle("Pendiente de sincronización")
+                                                            .setMessage("El servidor rechazó el guardado. "
+                                                                    + "El registro quedó conservado "
+                                                                    + "localmente y se reintentará "
+                                                                    + "al sincronizar.\n\n"
+                                                                    + message.substring(5).trim())
                                                             .setPositiveButton("Aceptar", null)
                                                             .show();
                                                 } else {

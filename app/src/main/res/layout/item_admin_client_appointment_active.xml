@@ -3,7 +3,7 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="96dp"
+    android:layout_height="112dp"
     android:layout_margin="12dp"
     app:cardBackgroundColor="@android:color/white"
     app:cardCornerRadius="16dp"
@@ -29,6 +29,7 @@
             android:layout_weight="1"
             android:orientation="vertical">
             <TextView
+                android:id="@+id/active_appointment_service"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Corte Clasico Barba"
@@ -36,6 +37,7 @@
                 android:textSize="16sp"
                 android:textStyle="bold" />
             <TextView
+                android:id="@+id/active_appointment_barber"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:drawableStart="@drawable/ic_person"
@@ -45,6 +47,7 @@
                 android:textColor="#147A3E"
                 android:textSize="15sp" />
             <TextView
+                android:id="@+id/active_appointment_datetime"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:drawableStart="@drawable/ic_schedule"
@@ -53,6 +56,13 @@
                 android:text="3:30 p.m. 17/09/26"
                 android:textColor="#D5A916"
                 android:textSize="15sp" />
+            <TextView
+                android:id="@+id/active_appointment_state"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Estado: Pendiente"
+                android:textColor="#475467"
+                android:textSize="13sp" />
         </LinearLayout>
         <LinearLayout
             android:layout_width="76dp"
@@ -73,7 +83,9 @@
                 android:id="@+id/action_cancel_appointment"
                 android:layout_width="32dp"
                 android:layout_height="44dp"
-                android:contentDescription="Cancelar cita"
+                android:clickable="true"
+                android:contentDescription="Eliminar cita pendiente"
+                android:focusable="true"
                 android:padding="8dp"
                 android:src="@drawable/ic_close"
                 android:tint="#197A8A" />

@@ -14,7 +14,7 @@
         android:background="#C51B20"
         app:navigationIcon="@drawable/ic_arrow_back"
         app:navigationIconTint="@android:color/white"
-        app:subtitle="Historial Citas - Juan Carlos Canales"
+        app:subtitle="Historial de citas"
         app:subtitleTextColor="@android:color/white"
         app:title="Good Cuts Admin"
         app:titleTextColor="@android:color/white" />
@@ -54,9 +54,10 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:id="@+id/filter_history_appointments"
             android:background="@drawable/bg_filter_active_top"
             android:gravity="center"
-            android:text="Historial  -  2"
+            android:text="Historial  -  0"
             android:textColor="@android:color/white"
             android:textSize="16sp" />
         <Spinner
@@ -69,7 +70,20 @@
             android:spinnerMode="dropdown" />
     </LinearLayout>
 
-    <include layout="@layout/item_admin_client_appointment_history" />
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:paddingBottom="88dp"
+        android:scrollbars="none">
+        <LinearLayout
+            android:id="@+id/history_appointments_content"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
 
     <Space
         android:layout_width="match_parent"
